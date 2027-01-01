@@ -184,6 +184,7 @@ export class LessonRun {
 /** O que provavelmente causou o acidente, e o que fazer diferente. */
 export function advice(f: Flight): string {
   const slow = f.ias < f.vs1 * 1.12, why = f.crashed ?? '';
+  if (why.startsWith('Colisão')) return 'O aviso TRÁFEGO aparece uns 25 segundos antes: olhe o losango na tela e mude de altitude.';
   if (slow) return 'Faltou velocidade: devagar demais, a asa perde sustentação. Baixe o nariz e dê potência antes de tentar subir.';
   if (Math.abs(f.bank) * DEG > 55) return 'Estava muito inclinado. Nivele as asas primeiro, só depois puxe.';
   if (why.startsWith('Trem')) return 'Chegou ao chão descendo rápido. Nos últimos metros, puxe de leve até quase parar de descer.';

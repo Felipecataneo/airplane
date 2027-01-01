@@ -33,6 +33,8 @@ export interface AircraftSpec {
   gearFixed: boolean; gear: { pos: Vec3; brake: boolean; steer: boolean }[];  // posição no corpo: x direita, y cima, z trás
   hull: { pos: Vec3; what: string }[];
   maxSink: number; gLimit: [number, number]; fbw: boolean;
+  /** corrida de decolagem ao nível do mar, m */
+  run: number;
   rollRate: number; pitchRate: number; tailStrike: number; bankHold: number;
   vr: number; vref: number; vne: number; mmo: number; cruise: number; ceiling: number;  // m/s, m
   seats: string; topSpeed: string;
@@ -57,7 +59,7 @@ export const SPECS: Record<AircraftId, AircraftSpec> = {
     gearFixed: true,
     gear: [{ pos: [0, -1.22, -1.35], brake: false, steer: true }, { pos: [-1.27, -1.22, 0.38], brake: true, steer: false }, { pos: [1.27, -1.22, 0.38], brake: true, steer: false }],
     hull: [{ pos: [0, -0.35, -2.2], what: 'nariz' }, { pos: [0, -0.1, 5.2], what: 'cauda' }, { pos: [-5.5, 0.95, 0], what: 'asa' }, { pos: [5.5, 0.95, 0], what: 'asa' }, { pos: [0, 1.5, 5.3], what: 'cauda' }],
-    maxSink: 4, gLimit: [3.8, -1.5], fbw: false, rollRate: 0.9, pitchRate: 0.5, tailStrike: 12 * D, bankHold: 33 * D,
+    run: 260, maxSink: 4, gLimit: [3.8, -1.5], fbw: false, rollRate: 0.9, pitchRate: 0.5, tailStrike: 12 * D, bankHold: 33 * D,
     vr: 55 * KT, vref: 65 * KT, vne: 163 * KT, mmo: 9, cruise: 110 * KT, ceiling: 4260,
     seats: '4 lugares', topSpeed: '230 km/h',
   },
@@ -76,7 +78,7 @@ export const SPECS: Record<AircraftId, AircraftSpec> = {
     gearFixed: false,
     gear: [{ pos: [0, -1.62, -2.55], brake: false, steer: true }, { pos: [-1.88, -1.62, 0.62], brake: true, steer: false }, { pos: [1.88, -1.62, 0.62], brake: true, steer: false }],
     hull: [{ pos: [0, -0.4, -4], what: 'nariz' }, { pos: [0, 0.05, 6.9], what: 'cauda' }, { pos: [-5.57, 0.05, 0], what: 'asa' }, { pos: [5.57, 0.05, 0], what: 'asa' }, { pos: [0, -0.75, 0.4], what: 'barriga' }, { pos: [0, 2.35, 6.6], what: 'cauda' }],
-    maxSink: 5, gLimit: [7, -3.5], fbw: false, rollRate: 2.4, pitchRate: 0.9, tailStrike: 12 * D, bankHold: 60 * D,
+    run: 340, maxSink: 5, gLimit: [7, -3.5], fbw: false, rollRate: 2.4, pitchRate: 0.9, tailStrike: 12 * D, bankHold: 60 * D,
     vr: 90 * KT, vref: 105 * KT, vne: 320 * KT, mmo: 0.57, cruise: 230 * KT, ceiling: 10600,
     seats: '2 lugares', topSpeed: '590 km/h',
   },
@@ -96,7 +98,7 @@ export const SPECS: Record<AircraftId, AircraftSpec> = {
     gearFixed: false,
     gear: [{ pos: [0, -3.45, -15.1], brake: false, steer: true }, { pos: [-2.97, -3.45, 1.25], brake: true, steer: false }, { pos: [2.97, -3.45, 1.25], brake: true, steer: false }],
     hull: [{ pos: [0, -1.0, -19], what: 'nariz' }, { pos: [0, -0.35, 17.5], what: 'cauda' }, { pos: [-17.5, 0.7, 4.5], what: 'asa' }, { pos: [17.5, 0.7, 4.5], what: 'asa' }, { pos: [-5.0, -2.9, -4], what: 'motor' }, { pos: [5.0, -2.9, -4], what: 'motor' }, { pos: [0, -1.75, 0], what: 'barriga' }, { pos: [0, 7.3, 19], what: 'cauda' }],
-    maxSink: 4.5, gLimit: [2.5, -1], fbw: true, rollRate: 0.26, pitchRate: 0.12, tailStrike: 10.5 * D, bankHold: 33 * D,
+    run: 1020, maxSink: 4.5, gLimit: [2.5, -1], fbw: true, rollRate: 0.26, pitchRate: 0.12, tailStrike: 10.5 * D, bankHold: 33 * D,
     vr: 128 * KT, vref: 132 * KT, vne: 320 * KT, mmo: 0.82, cruise: 280 * KT, ceiling: 12500,
     seats: '146 lugares', topSpeed: '870 km/h',
   },
@@ -114,7 +116,7 @@ export const SPECS: Record<AircraftId, AircraftSpec> = {
     gearFixed: false,
     gear: [{ pos: [0, -1.72, -4.6], brake: false, steer: true }, { pos: [-1.3, -1.72, 0.75], brake: true, steer: false }, { pos: [1.3, -1.72, 0.75], brake: true, steer: false }],
     hull: [{ pos: [0, -0.2, -8], what: 'nariz' }, { pos: [0, -0.55, 6.6], what: 'cauda' }, { pos: [-4.3, -0.15, 3.6], what: 'asa' }, { pos: [4.3, -0.15, 3.6], what: 'asa' }, { pos: [0, -0.95, 0], what: 'barriga' }, { pos: [0, 2.7, 6.3], what: 'cauda' }],
-    maxSink: 6, gLimit: [9, -3], fbw: true, rollRate: 3.0, pitchRate: 1.0, tailStrike: 13 * D, bankHold: 68 * D,
+    run: 350, maxSink: 6, gLimit: [9, -3], fbw: true, rollRate: 3.0, pitchRate: 1.0, tailStrike: 13 * D, bankHold: 68 * D,
     vr: 130 * KT, vref: 145 * KT, vne: 750 * KT, mmo: 2.0, cruise: 380 * KT, ceiling: 16000,
     seats: '1 lugar', topSpeed: 'Mach 2',
   },
@@ -132,7 +134,7 @@ export const SPECS: Record<AircraftId, AircraftSpec> = {
     gearFixed: false,
     gear: [{ pos: [0, -2.05, -4.95], brake: false, steer: true }, { pos: [-1.62, -2.05, 1.05], brake: true, steer: false }, { pos: [1.62, -2.05, 1.05], brake: true, steer: false }],
     hull: [{ pos: [0, -0.2, -10.1], what: 'nariz' }, { pos: [0, -0.5, 7.4], what: 'cauda' }, { pos: [-6.7, 0, 3.0], what: 'asa' }, { pos: [6.7, 0, 3.0], what: 'asa' }, { pos: [0, -0.9, 0], what: 'barriga' }, { pos: [-3.3, 2.8, 6.2], what: 'cauda' }, { pos: [3.3, 2.8, 6.2], what: 'cauda' }],
-    maxSink: 6, gLimit: [9, -3], fbw: true, rollRate: 2.8, pitchRate: 0.95, tailStrike: 12 * D, bankHold: 68 * D,
+    run: 290, maxSink: 6, gLimit: [9, -3], fbw: true, rollRate: 2.8, pitchRate: 0.95, tailStrike: 12 * D, bankHold: 68 * D,
     vr: 130 * KT, vref: 140 * KT, vne: 800 * KT, mmo: 2.25, cruise: 400 * KT, ceiling: 18000,
     seats: '1 lugar', topSpeed: 'Mach 2,2',
   },

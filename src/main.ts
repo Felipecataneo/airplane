@@ -8,11 +8,12 @@ import { advice, LESSONS, LessonRun, words, type Hint, type Lesson } from './les
 import { Input, type InputMode } from './ui/input.ts';
 import { Hud } from './ui/hud.ts';
 import { Sound } from './audio.ts';
+import { canPrompt, canStore, download, install, installed, isApple, remove, saved, sceneBytes, startPwa } from './offline.ts';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 type State = 'menu' | 'loading' | 'fly' | 'pause' | 'end';
 interface Prefs extends Setup { mode: InputMode; invert: boolean; sound: boolean; done: string[] }
-const DEF: Prefs = { aircraft: 'c172', scene: 'rio', airport: 0, time: 'manha', weather: 'nuvens', start: 'pista', assist: true, mode: 'toque', invert: false, sound: true, done: [] };
+const DEF: Prefs = { aircraft: 'c172', scene: 'rio', airport: 0, time: 'manha', weather: 'nuvens', start: 'pista', assist: true, traffic: true, mode: 'toque', invert: false, sound: true, done: [] };
 const prefs: Prefs = { ...DEF, ...read() };
 function read(): Partial<Prefs> { try { const p = JSON.parse(localStorage.getItem('aeroplano') ?? '{}'); return p.aircraft in SPECS && p.scene in SCENES && p.time in TIMES ? p : {}; } catch { return {}; } }
 const save = () => { try { localStorage.setItem('aeroplano', JSON.stringify(prefs)); } catch { /* modo privado */ } };
@@ -35,16 +36,23 @@ function paintMenu() {
   $('#p-spec').innerHTML = [['Máxima', s.topSpeed], ['Decola a', `${Math.round(s.vr / 0.5144)} kt`], ['Peso', s.mass >= 10000 ? `${(s.mass / 1000).toLocaleString('pt-BR')} t` : `${s.mass.toLocaleString('pt-BR')} kg`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
   document.querySelectorAll('#p-list button').forEach((b, i) => b.setAttribute('aria-checked', String(AIRCRAFT_ORDER[i] === prefs.aircraft))); document.querySelectorAll('#scenes button').forEach((b, i) => b.setAttribute('aria-checked', String(SCENE_ORDER[i] === prefs.scene))); $('#s-blurb').textContent = sc.blurb;
   const o = $('#opts'); o.replaceChildren(
-    seg<StartId>('Começar', () => prefs.start, [['pista', 'Na pista'], ['final', 'Pousando'], ['ar', 'No ar']], v => { prefs.start = v; }),
-    ...(sc.airports.length > 1 ? [seg('Aeroporto', () => prefs.airport, sc.airports.map((a, i) => [i, a.name] as [number, string]), v => { prefs.airport = v; })] : []),
+    seg<StartId>('Começar', () => prefs.start, [['pista', 'Na pista'], ['final', 'Pousando'], ['ar', 'No ar']], v => { prefs.start = v; paintWarn(); }),
+    ...(sc.airports.length > 1 ? [seg('Aeroporto', () => prefs.airport, sc.airports.map((a, i) => [i, a.name] as [number, string]), v => { prefs.airport = v; paintWarn(); })] : []),
     seg<TimeId>('Luz', () => prefs.time, (Object.keys(TIMES) as TimeId[]).map(t => [t, TIMES[t].name]), v => { prefs.time = v; game.showPreview(prefs.aircraft, v, prefs.scene); }),
-    seg<WeatherId>('Tempo', () => prefs.weather, [['limpo', 'Limpo'], ['nuvens', 'Nuvens'], ['vento', 'Turbulento']], v => { prefs.weather = v; }), optAssist(), optMode());
+    seg<WeatherId>('Tempo', () => prefs.weather, [['limpo', 'Limpo'], ['nuvens', 'Nuvens'], ['vento', 'Turbulento']], v => { prefs.weather = v; }),
+    seg('Tráfego', () => prefs.traffic, [[true, 'Com outros aviões'], [false, 'Céu vazio']], v => { prefs.traffic = v; }), optAssist(), optMode()); paintWarn();
+}
+/** Avisa quando a pista não dá para o avião escolhido. */
+function paintWarn() {
+  const s = SPECS[prefs.aircraft], sc = SCENES[prefs.scene], ap = sc.airports[prefs.airport] ?? sc.airports[0], r = sc.runways[ap.runway], len = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]);
+  const need = s.run * (1 + ap.elev / 5000) * (ap.land === undefined ? 1 : 0.75) + 60, w = $('#warn'); w.hidden = prefs.start === 'ar' || need < len;
+  w.textContent = `O ${s.name} precisa de uns ${(Math.ceil(need / 50) * 50).toLocaleString('pt-BR')} m de pista; ${ap.name} tem ${Math.round(len).toLocaleString('pt-BR')} m.`;
 }
 function buildMenu() {
   const short: Record<AircraftId, string> = { c172: 'Cessna', a29: 'Super Tucano', e195: 'E195', gripen: 'Gripen', f22: 'F-22' };
   for (const id of AIRCRAFT_ORDER) { const b = document.createElement('button'); b.type = 'button'; b.textContent = short[id]; b.setAttribute('role', 'radio'); b.onclick = () => { prefs.aircraft = id; save(); paintMenu(); game.showPreview(id, prefs.time, prefs.scene); }; $('#p-list').append(b); }
   for (const id of SCENE_ORDER) { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.style.backgroundImage = `url(${import.meta.env.BASE_URL}scenes/${id}/thumb.webp)`; b.innerHTML = `<span>${SCENES[id].name}</span>`; b.onclick = () => { prefs.scene = id as SceneId; prefs.airport = 0; save(); paintMenu(); game.showPreview(prefs.aircraft, prefs.time, id); }; $('#scenes').append(b); }
-  $('#about-open').onclick = () => $<HTMLDialogElement>('#about').showModal(); $('#go').onclick = () => void fly(); $('#school-open').onclick = openSchool;
+  $('#about-open').onclick = () => $<HTMLDialogElement>('#about').showModal(); $('#go').onclick = () => void fly(); $('#school-open').onclick = openSchool; $('#app-open').onclick = openApp;
   $('#p-opts').replaceChildren(optMode(), optAssist(), seg('Eixo vertical', () => prefs.invert, [[false, 'Puxar sobe'], [true, 'Puxar desce']], v => { prefs.invert = input.invert = v; }), seg('Som', () => prefs.sound, [[true, 'Ligado'], [false, 'Mudo']], v => { prefs.sound = v; sound.muted = !v; }));
 }
 
@@ -56,15 +64,37 @@ function openSchool() {
   $('#lessons').replaceChildren(...LESSONS.map((l, i) => { const li = document.createElement('li'), b = document.createElement('button'), ok = prefs.done.includes(l.id); b.type = 'button'; b.className = ok ? 'ok' : l === next ? 'now' : ''; b.innerHTML = `<i>${ok ? '✓' : i + 1}</i><b>${l.name}</b><span>${l.about}</span>`; b.onclick = () => { $<HTMLDialogElement>('#school').close(); void fly(l); }; li.append(b); return li; }));
   $<HTMLDialogElement>('#school').showModal();
 }
+const mb = (n: number) => `${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: n < 1e7 ? 1 : 0 })} MB`;
+let busy = false;
+function paintInstall() {
+  const done = installed(); $('#app-install').hidden = done; $('#app-go').hidden = !canPrompt();
+  $('#app-how').textContent = canPrompt() ? 'Abre em tela cheia, sem a barra do navegador.' : isApple() ? 'No Safari, toque em Compartilhar e depois em Adicionar à Tela de Início. Assim o jogo abre em tela cheia.' : 'No menu do navegador, escolha Instalar app ou Adicionar à tela inicial. Assim o jogo abre em tela cheia.';
+}
+async function paintScenes() {
+  const ok = canStore(); $('#app-off').hidden = $('#app-all').hidden = !ok; $('#app-no').hidden = ok; if (!ok) return;
+  const have = await Promise.all(SCENE_ORDER.map(saved)), left = SCENE_ORDER.filter((_, i) => !have[i]);
+  $('#app-scenes').replaceChildren(...SCENE_ORDER.map((id, i) => {
+    const li = document.createElement('li'), n = document.createElement('b'), z = document.createElement('span'), b = document.createElement('button'); li.dataset.id = id; n.textContent = SCENES[id].name; z.textContent = have[i] ? `${mb(sceneBytes(id))}, guardado` : mb(sceneBytes(id)); b.type = 'button'; b.textContent = have[i] ? 'Apagar' : 'Baixar'; b.setAttribute('aria-label', `${b.textContent} ${SCENES[id].name}`);
+    b.onclick = async () => { if (busy) return; if (have[i]) { await remove(id); void paintScenes(); } else void fetchScenes([id]); }; li.append(n, z, b); return li;
+  }));
+  const a = $<HTMLButtonElement>('#app-all'); a.hidden = !left.length; a.textContent = `Baixar ${left.length === SCENE_ORDER.length ? 'todos' : 'os que faltam'} (${mb(left.reduce((s, id) => s + sceneBytes(id), 0))})`; a.onclick = () => void fetchScenes(left);
+}
+async function fetchScenes(ids: SceneId[]) {
+  if (busy) return; busy = true; $('#app').toggleAttribute('data-busy', true); $('#app-msg').textContent = '';
+  try { for (const id of ids) { const z = $(`#app-scenes [data-id=${id}] span`); await download(id, f => { z.textContent = `${Math.round(f * 100)}%`; }); z.textContent = `${mb(sceneBytes(id))}, guardado`; } await paintScenes(); }
+  catch (e) { console.warn(e); await paintScenes(); $('#app-msg').textContent = (navigator.onLine ? 'O download parou. Pode faltar espaço no aparelho.' : 'Sem internet. O que já foi baixado continua guardado.'); }
+  finally { busy = false; $('#app').removeAttribute('data-busy'); }
+}
+function openApp() { paintInstall(); void paintScenes(); $('#app-go').onclick = async () => { await install(); paintInstall(); }; $<HTMLDialogElement>('#app').showModal(); }
 async function fly(l: Lesson | null = null) {
-  sound.unlock(); lessonDef = l; cur = l ? { aircraft: 'c172', scene: 'noronha', airport: 0, time: 'manha', weather: 'limpo', start: l.start, assist: true, alt: l.alt } : prefs; if (l) game.cam = 'externa'; document.body.dataset.plane = cur.aircraft;
+  sound.unlock(); lessonDef = l; cur = l ? { aircraft: 'c172', scene: 'noronha', airport: 0, time: 'manha', weather: 'limpo', start: l.start, assist: true, traffic: false, alt: l.alt } : prefs; if (l) game.cam = 'externa'; document.body.dataset.plane = cur.aircraft;
   // tela cheia e paisagem onde o navegador permite (Android); no iPhone, só pelo atalho na tela de início
   if (game.mobile) { try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape'); } catch { /* não suportado */ } }
   const s = SPECS[cur.aircraft], c = SCENES[cur.scene]; $('#l-title').textContent = l ? `Aula ${LESSONS.indexOf(l) + 1}: ${l.name}` : `${s.name}, ${c.name}`; $('#l-tip').textContent = l ? l.about : ({ pista: `Motor a 100%. Perto de ${kt(s.vr)} nós, puxe o manche de leve e deixe o avião subir.`, final: `Mantenha cerca de ${kt(s.vref)} nós apontando para a cabeceira. Duas luzes brancas e duas vermelhas ao lado da pista: rampa certa.`, ar: 'Arraste a tela para olhar em volta. Com dois dedos, aproxime ou afaste a câmera.' })[cur.start];
   const bar = $('#bar i'); bar.style.transform = 'scaleX(0)'; setState('loading');
   const fl = game.flight; if (fl) sound.stop();
   try { sound.muted = !prefs.sound; await game.load({ ...cur }, f => { bar.style.transform = `scaleX(${f})`; }); begin(); wake(); }
-  catch (e) { console.error(e); setState('menu'); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); toast('Não foi possível baixar o cenário. Confira a conexão e tente de novo.'); }
+  catch (e) { console.error(e); setState('menu'); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); toast(navigator.onLine ? 'Não foi possível baixar o cenário. Tente de novo.' : 'Sem internet, e este cenário ainda não está guardado no aparelho.'); }
 }
 let stopped = false;
 function begin() {
@@ -132,8 +162,9 @@ function loop(now: number) {
   const f = game.flight; if (state === 'loading' || !f) return; const paused = state === 'pause';
   if (!paused) input.apply(f, dt); game.update(dt, paused, input.look); sound.update(f, game.cam === 'cabine', paused);
   if (lesson && state === 'fly') { const g = lesson.gate; lesson.update(dt); if (g !== lesson.gate) { game.markGate(lesson.gate); sound.chime(); } if (lesson.finished) lessonDone(); else if (!f.crashed) paintCoach(); }
+  const near = (game.traffic?.contacts ?? []).slice(0, 3).map(c => ({ ...c, at: game.project(c.x, c.y, c.z) }));
   const gt = state === 'fly' ? lesson?.gates[lesson.gate] : undefined;
-  hud.draw(f, { bug: lesson?.target, mark: gt && { ...game.project(gt.x, gt.y, gt.z), dist: f.pos.distanceTo(gt) }, cockpit: game.cam === 'cabine', fovPx: innerHeight / 2 / Math.tan((game.camera.fov * Math.PI) / 360), lookYaw: input.look.yaw, lookPitch: input.look.pitch }); if (n % 3 === 0) hud.drawMap(f, game.data!); if (n % 6 === 0) paintSys();
+  hud.draw(f, { near, traffic: !!game.traffic?.alert, bug: lesson?.target, mark: gt && { ...game.project(gt.x, gt.y, gt.z), dist: f.pos.distanceTo(gt) }, cockpit: game.cam === 'cabine', fovPx: innerHeight / 2 / Math.tan((game.camera.fov * Math.PI) / 360), lookYaw: input.look.yaw, lookPitch: input.look.pitch }); if (n % 3 === 0) hud.drawMap(f, game.data!, game.traffic?.contacts ?? []); if (n % 6 === 0) paintSys();
   if (tipT > 0 && !paused && (tipT -= dt) <= 0) $('#tip').classList.remove('show');
   if (!lesson && f.onGround && f.touchdown && !stopped && f.vel.length() < 0.6) landed(); if (f.onGround === false && f.agl > 60) stopped = false;
   if (f.crashed && state === 'fly') { endT += dt; if (endT > 1.1) { endT = 0; showEnd(f.crashed, `${advice(f)} No impacto: ${Math.round(f.ias / 0.5144)} nós, descendo a ${Math.max(0, Math.round(-f.vel.y * 196.85))} pés por minuto.`); } } else if (!f.crashed) endT = 0;
@@ -142,7 +173,7 @@ function loop(now: number) {
 async function boot() {
   await Promise.all(['400 16px B612', '700 16px B612', '400 16px "B612 Mono"', '700 16px "B612 Mono"'].map(f => document.fonts.load(f))).catch(() => {});
   try { game = new Game($('#view')); } catch { document.body.innerHTML = '<p style="padding:24px">Este navegador não oferece WebGL 2, necessário para o simulador.</p>'; return; }
-  buildMenu(); paintMenu(); hud.resize(); addEventListener('resize', () => hud.resize()); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); requestAnimationFrame(loop);
+  buildMenu(); paintMenu(); startPwa(paintInstall); document.querySelector('#scenes [aria-checked=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); hud.resize(); addEventListener('resize', () => hud.resize()); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); requestAnimationFrame(loop);
   // modo de teste: /?fly&aircraft=gripen&scene=alps&start=ar&time=tarde
   const q = new URLSearchParams(location.search); if (q.has('fly')) { for (const k of ['aircraft', 'scene', 'start', 'time', 'weather'] as const) if (q.get(k)) (prefs as unknown as Record<string, string>)[k] = q.get(k)!; if (q.get('airport')) prefs.airport = +q.get('airport')!; if (q.get('cam')) game.cam = q.get('cam') as typeof game.cam; paintMenu(); void fly(); }
   if (import.meta.env.DEV || q.has('debug')) (window as unknown as Record<string, unknown>).__g = { game, input, prefs, state: () => state, lesson: () => lesson };

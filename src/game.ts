@@ -11,10 +11,11 @@ import { Airports, rioLandmarks, Trees } from './world/props.ts';
 import { SCENES, type SceneId } from './world/scenes.ts';
 import { Clouds, envScene, skyDome } from './world/sky.ts';
 import { Terrain } from './world/terrain.ts';
+import { Traffic } from './world/traffic.ts';
 
 export type WeatherId = 'limpo' | 'nuvens' | 'vento';
 export type StartId = 'pista' | 'final' | 'ar';
-export interface Setup { aircraft: AircraftId; scene: SceneId; airport: number; time: TimeId; weather: WeatherId; start: StartId; assist: boolean; alt?: number }
+export interface Setup { aircraft: AircraftId; scene: SceneId; airport: number; time: TimeId; weather: WeatherId; start: StartId; assist: boolean; traffic: boolean; alt?: number }
 export const CAMS = ['externa', 'cabine', 'asa', 'torre'] as const;
 const WX: Record<WeatherId, { cover: number; base: number; wind: number; turb: number }> = { limpo: { cover: 0.12, base: 2100, wind: 0, turb: 0 }, nuvens: { cover: 1, base: 1500, wind: 3.5, turb: 0.28 }, vento: { cover: 1.7, base: 1250, wind: 10.5, turb: 1.1 } };
 const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt);
@@ -25,6 +26,7 @@ export class Game {
   private terrain: Terrain | null = null; private clouds: Clouds | null = null; private buildings: Buildings | null = null; private airports: Airports | null = null; private trees: Trees | null = null;
   private readonly sun = new DirectionalLight(0xffffff, 1); private readonly hemi = new HemisphereLight(0xffffff, 0xffffff, 1); private readonly sky = skyDome(); private readonly noise: Texture = detailTexture(); private env: WebGLRenderTarget | null = null;
   private shadow: { src: Mesh; m: Mesh }[] = []; private readonly shadowMat: MeshBasicMaterial; private readonly shadowGrp = new Group();
+  traffic: Traffic | null = null;
   cam: (typeof CAMS)[number] = 'externa'; private readonly cq = new Quaternion(); private readonly camPos = new Vector3(); private fly = new Vector3(1e9, 0, 0); private shake = 0;
   readonly mobile = matchMedia('(pointer: coarse)').matches; quality = 1; private ema = 16; private tuneT = 0; frame = { dt: 16, pr: 1 };
   private readonly rings = new Group(); private readonly ringMat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 }); private readonly ringNext = new MeshBasicMaterial({ color: 0xffb52e });
@@ -80,11 +82,12 @@ export class Game {
     this.clouds = new Clouds(w.cover * (this.mobile ? 0.7 : 1), w.base + (def.sea ? 0 : def.farHeight * 1.5 + 300)); this.scene.add(this.clouds.group);
     if (this.model) { this.scene.remove(this.model.root); disposeTree(this.model.root); } this.model = buildAircraft(s.aircraft); this.scene.add(this.model.root);
     this.shadowGrp.clear(); this.shadow = []; this.model.root.traverse(o => { const m = o as Mesh; if (!m.isMesh || m.userData.noShadow || (m.material as Material).transparent) return; const q = new Mesh(m.geometry as BufferGeometry, this.shadowMat); q.matrixAutoUpdate = q.matrixWorldAutoUpdate = false; q.frustumCulled = false; q.renderOrder = 3; this.shadow.push({ src: m, m: q }); this.shadowGrp.add(q); }); this.scene.add(this.shadowGrp);
+    if (!s.traffic) this.dropTraffic(); else if (!this.traffic) this.scene.add((this.traffic = new Traffic(this.data)).group);
     this.setup = s; this.applyQuality(); this.reset(); this.place(0, true); this.terrain!.update(this.camera); await this.renderer.compileAsync(this.scene, this.camera).catch(() => {}); onProgress(1);
   }
 
   reset() {
-    const s = this.setup!, d = this.data!, w = WX[s.weather], f = (this.flight = new Flight(SPECS[s.aircraft], d)), ap = d.def.airports[s.airport] ?? d.def.airports[0], r = d.runways[ap.runway], e = ap.end;
+    const s = this.setup!, d = this.data!, w = WX[s.weather], f = (this.flight = new Flight(SPECS[s.aircraft], d)), ap = d.def.airports[s.airport] ?? d.def.airports[0], r = d.runways[ap.runway], e = s.start === 'final' ? ap.land ?? ap.end : ap.end;
     const hdg = Math.atan2(r.dx, -r.dz) + (e ? Math.PI : 0), dx = Math.sin(hdg), dz = -Math.cos(hdg), thr = e ? r.b : r.a, wa = hdg + 0.6; f.assist = s.assist;
     // vento sopra de quase frente para a pista em uso
     f.weather.wind.set(-Math.sin(wa) * w.wind, 0, Math.cos(wa) * w.wind); f.weather.turbulence = w.turb;
@@ -95,7 +98,7 @@ export class Game {
       const clear = (q: number) => { for (let k = 300; k <= q; k += 100) if (el + (k + aim) * Math.tan(g) - d.terrain(thr[0] - dx * k, thr[1] - dz * k) < 45 * Math.min(1, k / 900)) return false; return true; }; while (D > 1500 && !clear(D)) D -= 200;
       f.pos.set(thr[0] - dx * D, el + (D + aim) * Math.tan(g) + 3, thr[1] - dz * D); f.trimAt(f.s.vref * 1.06 + w.wind * 0.4, hdg, -g); }
     else { const q = d.def.free, fast = SPECS[s.aircraft].cruise > 130; f.gearDown = f.s.gearFixed; f.pos.set(q.x, Math.max(s.alt ?? (fast ? q.altHigh : q.alt), d.terrain(q.x, q.z) + 250), q.z); f.trimAt(f.s.cruise, q.hdg, 0); }
-    this.fly.set(1e9, 0, 0); this.wasIn = null; this.cq.copy(f.q); this.shake = 0; this.trees?.update(this.camera);
+    this.traffic?.clear(f.pos); this.fly.set(1e9, 0, 0); this.wasIn = null; this.cq.copy(f.q); this.shake = 0; this.trees?.update(this.camera);
   }
 
   update(dt: number, paused: boolean, look: { yaw: number; pitch: number; active: boolean; zoom: number }) {
@@ -103,7 +106,7 @@ export class Game {
     m.root.position.copy(f.pos); m.root.quaternion.copy(f.q); m.update(f, paused ? 0 : dt); m.root.updateMatrixWorld(true);
     if (!look.active) { const k = damp(this.cam === 'cabine' ? 2.5 : 0.8, dt); look.yaw = Math.atan2(Math.sin(look.yaw), Math.cos(look.yaw)); if (!paused && (f.tas > 15 || this.cam === 'cabine')) { look.yaw -= look.yaw * k; look.pitch -= look.pitch * k; } }
     this.lookState = look; this.place(dt, false); this.groundShadow(f); this.sunShadow(f.pos, m.size);
-    this.terrain!.update(this.camera); this.clouds!.update(this.camera, dt); this.buildings?.update(this.camera); this.airports!.update(this.camera); this.trees!.update(this.camera); this.renderer.render(this.scene, this.camera);
+    this.terrain!.update(this.camera); this.clouds!.update(this.camera, dt); this.buildings?.update(this.camera); this.airports!.update(this.camera); this.trees!.update(this.camera); this.traffic?.update(paused ? 0 : dt, f, this.camera.position); this.renderer.render(this.scene, this.camera);
   }
 
   /** Cabeceira de partida/pouso escolhida, no sentido da pista. */
@@ -155,7 +158,9 @@ export class Game {
     this.shadowMat.opacity = 0.56 * Math.max(0, 1 - f.agl / 260); for (const s of this.shadow) { let v = true; for (let o = s.src as Mesh['parent']; o && v; o = o.parent) v = o.visible; s.m.visible = v; if (v) s.m.matrixWorld.multiplyMatrices(P, s.src.matrixWorld); }
   }
 
+  private dropTraffic() { if (this.traffic) { this.scene.remove(this.traffic.group); this.traffic.dispose(); this.traffic = null; } }
   private unloadWorld() {
+    this.dropTraffic();
     for (const o of [...this.scene.children]) this.scene.remove(o); this.terrain?.dispose(); this.buildings?.dispose(); this.trees?.dispose(); this.clouds?.dispose(); if (this.airports) disposeTree(this.airports.group); this.data?.dispose();
     this.terrain = this.buildings = this.trees = this.clouds = this.airports = null; this.data = null; this.model = null;
   }

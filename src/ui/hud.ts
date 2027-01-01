@@ -21,12 +21,13 @@ export class Hud {
     g.restore(); g.fillStyle = '#0c1215'; g.strokeStyle = 'rgba(244,247,246,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, cy); g.lineTo(x + side * 7, cy - 6); g.lineTo(x + side * 7, cy - 12); g.lineTo(x + side * (W + 5), cy - 12); g.lineTo(x + side * (W + 5), cy + 12); g.lineTo(x + side * 7, cy + 12); g.lineTo(x + side * 7, cy + 6); g.closePath(); g.fill(); g.stroke();
   }
 
-  draw(f: Flight, o: { cockpit: boolean; fovPx: number; lookYaw: number; lookPitch: number; bug?: number | null; mark?: { x: number; y: number; off: boolean; dist: number } | null }) {
+  draw(f: Flight, o: { cockpit: boolean; fovPx: number; lookYaw: number; lookPitch: number; bug?: number | null; mark?: { x: number; y: number; off: boolean; dist: number } | null; near: { name: string; dist: number; y: number; alert: boolean; at: { x: number; y: number; off: boolean } }[]; traffic: boolean }) {
     const g = this.g, s = f.s; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
     const port = this.h > this.w, cx = this.w / 2, sc = port ? 0.86 : Math.min(1.25, Math.max(0.88, this.h / 420)), cy = port ? this.h * 0.25 : Math.min(this.h * 0.38, 260), H = 128;
     const ias = f.ias * KT, alt = f.pos.y * FT, vs = f.vel.y * FT * 60, hdg = (f.heading * DEG + 360) % 360, ofs = port ? Math.min(118, this.w / 2 - 66) : Math.min(196, this.w * 0.23);
     // horizonte conforme só na cabine, olhando para a frente
     if (o.cockpit && Math.abs(o.lookYaw) < 0.3 && Math.abs(o.lookPitch) < 0.3) this.ladder(f, cx - o.lookYaw * 0, this.h / 2, o.fovPx);
+    for (const c of o.near) this.plane(c, f);
     g.save(); g.translate(cx, cy); g.scale(sc, sc);
     const vs1 = f.vs1 * KT, vmo = Math.min(s.vne, f.flapIndex ? s.flaps[f.flapIndex].vmax : 9999) * KT;
     this.tape(-ofs, 0, H, ias, 10, ias > 260 ? 0.9 : 1.5, -1, 20, [[0, vs1, C.red], [vs1, vs1 * 1.15, C.amber], [vmo, 2000, C.red]]);
@@ -43,7 +44,14 @@ export class Hud {
     for (let d = Math.floor((hdg - 50) / 10) * 10; d < hdg + 50; d += 10) { const x = cx + (d - hdg) * 3.1, q = (d + 360) % 360, M = q % 30 === 0; g.beginPath(); g.moveTo(x, hy + 14); g.lineTo(x, hy + (M ? 8 : 11)); g.stroke(); if (M) this.txt(({ 0: 'N', 90: 'L', 180: 'S', 270: 'O' } as Record<number, string>)[q] ?? String(q / 10).padStart(2, '0'), x, hy - 1, 11, 'rgba(244,247,246,.8)'); }
     if (o.bug != null) { const e = ((o.bug - hdg + 540) % 360) - 180, x = cx + Math.max(-hw + 9, Math.min(hw - 9, e * 3.1)); g.fillStyle = C.cyan; g.beginPath(); g.moveTo(x - 8, hy - 14); g.lineTo(x + 8, hy - 14); g.lineTo(x, hy - 2); g.fill(); g.fillRect(x - 1.5, hy - 14, 3, 28); }
     g.restore(); if (o.mark) this.gate(o.mark); g.fillStyle = '#0c1215'; g.beginPath(); g.roundRect(cx - 20, hy - 14, 40, 20, 4); g.fill(); this.txt(String(Math.round(hdg) % 360).padStart(3, '0'), cx, hy - 4, 14, C.green);
-    this.alerts(f, cx, port ? hy + 34 : hy + 32, ias, vmo);
+    this.alerts(f, cx, port ? hy + 34 : hy + 32, ias, vmo, o.traffic);
+  }
+
+  /** outro avião: losango, tipo, distância e diferença de altitude em centenas de pés, como no TCAS */
+  private plane(c: { name: string; dist: number; y: number; alert: boolean; at: { x: number; y: number; off: boolean } }, f: Flight) {
+    if (c.at.off || (c.dist < 400 && !c.alert)) return; const g = this.g, { x, y } = c.at, col = c.alert ? C.amber : C.fg, r = Math.max(9, Math.min(46, 9000 / c.dist)), dh = Math.round((c.y - f.pos.y) * FT / 100); g.globalAlpha = c.alert ? 1 : 0.85; g.strokeStyle = col; g.lineWidth = c.alert ? 2.2 : 1.3;
+    g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.stroke(); g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 3;
+    this.txt(`${c.name} ${(c.dist / 1000).toFixed(1).replace('.', ',')} km`, x, y - r - 18, 10.5, col); this.txt(`${dh < 0 ? '−' : '+'}${String(Math.abs(dh)).padStart(2, '0')}`, x, y - r - 7, 10.5, col); g.shadowBlur = 0; g.globalAlpha = 1;
   }
 
   /** próximo anel: cantos em volta dele, ou seta na borda quando está fora do quadro */
@@ -69,20 +77,23 @@ export class Hud {
     if (f.tas > 15) { const x = cx + Math.tan(f.beta) * fp, y = cy + Math.tan(f.alpha) * fp; g.strokeStyle = C.green; g.lineWidth = 1.8; g.beginPath(); g.arc(x, y, 6, 0, 7); g.moveTo(x - 17, y); g.lineTo(x - 6, y); g.moveTo(x + 6, y); g.lineTo(x + 17, y); g.moveTo(x, y - 6); g.lineTo(x, y - 13); g.stroke(); }
   }
 
-  private alerts(f: Flight, x: number, y: number, ias: number, vmo: number) {
+  private alerts(f: Flight, x: number, y: number, ias: number, vmo: number, traffic: boolean) {
     const a: [string, string][] = [], s = f.s;
     if (f.stallWarning) a.push(['ESTOL', C.red]);
     if (ias > vmo) a.push([f.flapIndex && f.s.flaps[f.flapIndex].vmax * KT < ias ? 'FLAPE: VELOCIDADE' : 'SOBREVELOCIDADE', C.red]);
     const t = -f.vel.y > 2 ? f.agl / -f.vel.y : 99; if (!f.onGround && t < 9 && -f.vel.y > 9) a.push(['SUBA', C.red]);
+    if (traffic) a.push(['TRÁFEGO', C.amber]);
     if (!f.onGround && !f.gearDown && f.agl < 150 && f.vel.y < -1 && f.tas < s.vref * 1.5) a.push(['TREM RECOLHIDO', C.amber]);
     if (f.parked) a.push(['FREIO DE ESTACIONAMENTO', C.cyan]); if (f.airbrake > 0.1 && !f.onGround) a.push(['FREIO AERODINÂMICO', C.cyan]);
     a.slice(0, 2).forEach(([m, c], i) => { const g = this.g, w = m.length * 8.2 + 18; g.fillStyle = c === C.red && Math.sin(f.time * 12) > 0 ? C.red : 'rgba(12,18,21,.78)'; g.beginPath(); g.roundRect(x - w / 2, y + i * 25 - 10, w, 21, 4); g.fill(); this.txt(m, x, y + i * 25, 12.5, c === C.red && Math.sin(f.time * 12) > 0 ? '#fff' : c); });
   }
 
-  drawMap(f: Flight, d: SceneData) {
+  drawMap(f: Flight, d: SceneData, near: { x: number; z: number; hdg: number; alert: boolean }[]) {
     const g = this.mg, S = 96, r = this.dpr, span = Math.max(5000, Math.min(16000, 4500 + f.agl * 5 + f.tas * 18)), k = S / span; g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, S, S); g.save(); g.beginPath(); g.arc(48, 48, 47, 0, 7); g.clip(); const fc = d.def.farColor.map(v => Math.round(Math.sqrt(v) * 255)); g.fillStyle = `rgb(${fc.join(',')})`; g.fillRect(0, 0, S, S);
     g.translate(48, 48); g.rotate(-f.heading); g.scale(k, k); g.translate(-f.pos.x, -f.pos.z); const z = d.inner.size; if (d.thumbOuter && d.outer) { const q = d.outer.size; g.drawImage(d.thumbOuter, -q / 2, -q / 2, q, q); } g.drawImage(d.thumb, -z / 2, -z / 2, z, z);
-    g.strokeStyle = C.cyan; g.lineWidth = 2.4 / k; for (const q of d.runways) { g.beginPath(); g.moveTo(...q.a); g.lineTo(...q.b); g.stroke(); } g.restore();
+    g.strokeStyle = C.cyan; g.lineWidth = 2.4 / k; for (const q of d.runways) { g.beginPath(); g.moveTo(...q.a); g.lineTo(...q.b); g.stroke(); }
+    for (const c of near) { g.save(); g.translate(c.x, c.z); g.rotate(c.hdg); g.scale(1 / k, 1 / k); g.fillStyle = c.alert ? C.amber : '#fff'; g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, -5); g.lineTo(3.6, 4); g.lineTo(-3.6, 4); g.closePath(); g.fill(); g.stroke(); g.restore(); }
+    g.restore();
     g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(48, 40); g.lineTo(53.5, 54); g.lineTo(48, 51); g.lineTo(42.5, 54); g.closePath(); g.fill(); g.stroke(); g.strokeStyle = 'rgba(244,247,246,.55)'; g.lineWidth = 1.5; g.beginPath(); g.arc(48, 48, 47, 0, 7); g.stroke();
   }
 }
