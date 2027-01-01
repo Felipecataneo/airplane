@@ -29,6 +29,8 @@ export interface Controls {
 
 export interface Weather { wind: Vector3; turbulence: number }
 
+const STALL_LAG = 2.2 * Math.PI / 180;
+
 export class Flight {
   readonly s: AircraftSpec;
   pos = new Vector3(); vel = new Vector3(); q = new Quaternion();
@@ -96,9 +98,25 @@ export class Flight {
     return (e.thrust * (e.idle + (1 - e.idle) * dry) + (e.abThrust! - e.thrust) * ab) * Math.pow(sig, 0.72) * ram;
   }
 
-  /** CL e CD; após o estol transiciona para placa plana. */
+  private clTab: { cl: number; warn: number }[] = [];
+  /** Sustentação máxima na posição de flape i e o ângulo em que a buzina deve tocar (~12% acima da velocidade de estol). */
+  private clMax(i: number) {
+    return this.clTab[i] ??= (() => {
+      const keep = this.flap; this.flap = i;
+      const cl = (a: number) => this.liftDrag(a, 0, 1e4).CL; let m = 0, warn = 0;
+      for (let a = 0; a < 0.7; a += 0.002) m = Math.max(m, cl(a));
+      while (cl(warn) < m * 0.8) warn += 0.002;
+      this.flap = keep; return { cl: m, warn };
+    })();
+  }
+  /** Velocidade indicada de estol a 1 g com o flape atual (m/s). */
+  get vs1() { return Math.sqrt((2 * this.s.mass * G) / (1.225 * this.s.S * this.clMax(this.flapIndex).cl)); }
+  /** Buzina de estol (os fly-by-wire só avisam depois do estol, pois a proteção segura o ângulo antes). */
+  get stallWarning() { return !this.onGround && (this.stall > 0.3 || (!this.s.fbw && this.alpha > this.clMax(this.flapIndex).warn)); }
+
+  /** CL e CD; após o estol transiciona para placa plana. alphaStall é o ângulo de sustentação máxima: a transição fica centrada um pouco depois dele. */
   private liftDrag(alpha: number, mach: number, agl: number) {
-    const s = this.s, fl = this.flapAero(), as = s.alphaStall + fl.dA, M = 22;
+    const s = this.s, fl = this.flapAero(), as = s.alphaStall + fl.dA + STALL_LAG, M = 40;
     const e1 = Math.exp(clamp(-M * (alpha - as), -60, 60)), e2 = Math.exp(clamp(M * (alpha + as * 0.85), -60, 60));
     const sigma = (1 + e1 + e2) / ((1 + e1) * (1 + e2));
     const pg = mach < 0.95 ? 1 / Math.sqrt(1 - Math.min(mach, 0.8) ** 2 * 0.6) : 1.15;

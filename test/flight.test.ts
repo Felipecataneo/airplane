@@ -33,6 +33,14 @@ for (const id of Object.keys(PERF) as AircraftId[]) {
     let vmin = 999; run(f, 60, () => { f.ctl.pitch = f.vel.y < 0 ? 1 : 0.2; if (f.nz > 0.93 && f.agl > 100) vmin = Math.min(vmin, f.ias); });
     within(vmin / KT, ...P.stall, `${id} Vs0 KIAS`);
   });
+  if (id === 'c172') test('c172: estol a 1 g confere com o manual do 172N (50 kt sem flape, 44 com flape todo)', () => {
+    const f = mk(id); within(f.vs1 / KT, 48, 53, 'Vs1'); f.setFlaps(9); within(f.vs1 / KT, 42, 47, 'Vs0');
+  });
+  test(`${id}: buzina de estol avisa antes, e não na aproximação normal`, () => {
+    const f = mk(id, 1500); f.gearDown = true; f.setFlaps(9); f.trimAt(s.vref, -0.05); assert.equal(f.stallWarning, false);
+    if (s.fbw) return; f.ctl.throttle = 0; let v = 0; run(f, 40, () => { f.ctl.pitch = f.vel.y < 0 ? 0.6 : 0.1; if (!v && f.stallWarning) v = f.ias; });
+    within(v / f.vs1, 1.02, 1.25, `${id} buzina / Vs`);
+  });
   test(`${id}: velocidade máxima`, () => {
     const f = mk(id, P.vmax[2]); f.trimAt(s.cruise * (id === 'c172' ? 1 : 1.25), 0); f.ctl.throttle = 1;
     run(f, 320); within(f.tas / KT, P.vmax[0], P.vmax[1], `${id} Vmax KTAS`);

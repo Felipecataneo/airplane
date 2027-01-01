@@ -57,4 +57,4 @@ Para testar direto, sem menu: `/?fly&aircraft=a29&scene=rio&start=final&time=tar
 - Relevo: Copernicus DEM GLO-30, © DLR e.V. 2010–2014 e © Airbus Defence and Space GmbH 2014–2018, fornecido pela União Europeia e pela ESA.
 - Prédios (`public/scenes/rio/buildings.bin`): Overture Maps Foundation, © colaboradores do OpenStreetMap, licença ODbL.
 - Pistas: OurAirports (domínio público).
-- O [JSBSim](https://github.com/JSBSim-Team/jsbsim) foi consultado como referência; nenhum código ou arquivo dele está aqui.
+- O [JSBSim](https://github.com/JSBSim-Team/jsbsim) e os [modelos da UIUC](https://m-selig.ae.illinois.edu/apasim/Aircraft-uiuc.html) foram consultados como referência para conferir ordens de grandeza; nenhum arquivo deles está aqui (ambos têm partes GPL).

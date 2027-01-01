@@ -28,7 +28,7 @@ export class Hud {
     // horizonte conforme só na cabine, olhando para a frente
     if (o.cockpit && Math.abs(o.lookYaw) < 0.3 && Math.abs(o.lookPitch) < 0.3) this.ladder(f, cx - o.lookYaw * 0, this.h / 2, o.fovPx);
     g.save(); g.translate(cx, cy); g.scale(sc, sc);
-    const vs1 = Math.sqrt((2 * s.mass * 9.81) / (1.225 * s.S * (s.CL0 + s.CLa * s.alphaStall * 0.95 + s.flaps[f.flapIndex].dCL))) * KT, vmo = Math.min(s.vne, f.flapIndex ? s.flaps[f.flapIndex].vmax : 9999) * KT;
+    const vs1 = f.vs1 * KT, vmo = Math.min(s.vne, f.flapIndex ? s.flaps[f.flapIndex].vmax : 9999) * KT;
     this.tape(-ofs, 0, H, ias, 10, ias > 260 ? 0.9 : 1.5, -1, 20, [[0, vs1, C.red], [vs1, vs1 * 1.15, C.amber], [vmo, 2000, C.red]]);
     this.txt(String(Math.round(ias)).padStart(3, ' '), -ofs - 9, 0, 17, ias < vs1 * 1.05 && !f.onGround ? C.red : ias > vmo ? C.red : C.green, 'right'); this.txt('kt', -ofs - 27, -H / 2 - 9, 10, C.fg, 'center', 400);
     this.tape(ofs, 0, H, alt, 100, 0.13, 1, 500, []); const a = Math.round(alt / 10) * 10; this.txt(String(a), ofs + 57, 0, a > 9999 ? 15 : 17, C.green, 'right'); this.txt('ft', ofs + 27, -H / 2 - 9, 10, C.fg, 'center', 400);
@@ -63,7 +63,7 @@ export class Hud {
 
   private alerts(f: Flight, x: number, y: number, ias: number, vmo: number) {
     const a: [string, string][] = [], s = f.s;
-    if (!f.onGround && (f.stall > 0.3 || (f.alpha > s.alphaStall * 0.88 && !(s.fbw)))) a.push(['ESTOL', C.red]);
+    if (f.stallWarning) a.push(['ESTOL', C.red]);
     if (ias > vmo) a.push([f.flapIndex && f.s.flaps[f.flapIndex].vmax * KT < ias ? 'FLAPE: VELOCIDADE' : 'SOBREVELOCIDADE', C.red]);
     const t = -f.vel.y > 2 ? f.agl / -f.vel.y : 99; if (!f.onGround && t < 9 && -f.vel.y > 9) a.push(['SUBA', C.red]);
     if (!f.onGround && !f.gearDown && f.agl < 150 && f.vel.y < -1 && f.tas < s.vref * 1.5) a.push(['TREM RECOLHIDO', C.amber]);

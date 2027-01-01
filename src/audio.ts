@@ -33,7 +33,7 @@ export class Sound {
       S(N.jet.g.gain, (0.05 + n * (big ? 0.24 : 0.42) + ab * 0.3) * dead); S(N.jet.f!.frequency, (big ? 420 : 620) + n * 900); S(this.whine.frequency, (big ? 700 : 1500) + n * (big ? 1700 : 3200)); S(N.whine.g.gain, (big ? 0.03 : 0.018) * (0.5 + n * 0.5) * (1 - ab * 0.6) * dead);
     }
     const mv = Math.abs(f.flap - f.flapIndex) > 0.02 || (f.gear > 0.01 && f.gear < 0.99); S(N.motor.g.gain, mv ? 0.5 : 0, 0.1);
-    const st = !f.onGround && !f.crashed && (f.stall > 0.25 || (!f.s.fbw && f.alpha > f.s.alphaStall * 0.88)); S(this.horn.frequency, 620); S(N.horn.g.gain, st ? 0.05 * (Math.sin(t * 40) > -0.3 ? 1 : 0) : 0, 0.01);
+    const st = f.stallWarning && !f.crashed; S(this.horn.frequency, 620); S(N.horn.g.gain, st ? 0.05 * (Math.sin(t * 40) > -0.3 ? 1 : 0) : 0, 0.01);
     if (f.touchdown && f.touchdown !== this.lastTouch) { this.lastTouch = f.touchdown; this.burst(1500, 0.28, 0.2, 'bandpass'); this.burst(90, 0.3, Math.min(1.4, f.touchdown.sink * 0.4), 'lowpass'); }
     if (f.crashed && !this.lastCrash) { this.lastCrash = true; this.burst(240, 2.2, 2.4, 'lowpass'); }
   }

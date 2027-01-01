@@ -102,7 +102,7 @@ export const SPECS: Record<AircraftId, AircraftSpec> = {
     id: 'gripen', name: 'F-39E Gripen', maker: 'Saab', role: 'Caça supersônico',
     blurb: 'O caça da FAB. Pós-combustão, 9 g e Mach 1 em poucos segundos. Exige espaço.',
     mass: 10500, inertia: [13500, 72000, 82000], S: 31, b: 8.6, c: 4.4, length: 15.2,
-    CL0: 0.04, CLa: 3.35, alphaStall: 27 * D, CD0: 0.0195, K: 0.13, gearCD: 0.022, brakeCD: 0.07, mCrit: 0.9, waveCD: 1.6,
+    CL0: 0.04, CLa: 3.35, alphaStall: 23.5 * D, CD0: 0.0195, K: 0.13, gearCD: 0.022, brakeCD: 0.07, mCrit: 0.9, waveCD: 1.6,
     Cm0: 0, Cma: -0.12, Cmq: -4, Cmde: 0.32,
     CDb: 0.3, CYb: -0.85, CYdr: -0.12, Clb: -0.09, Clp: -0.26, Clr: 0.08, Clda: 0.055, Cnb: 0.16, Cnr: -0.38, Cnda: 0, Cndr: 0.06,
     flaps: [
