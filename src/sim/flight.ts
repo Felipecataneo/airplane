@@ -94,7 +94,7 @@ export class Flight {
       return full * k - (1 - n) * 0.012 * 0.5 * rho * V * V * this.s.S; // hélice em marcha lenta freia
     }
     if (e.kind === 'turbofan') return e.thrust * (e.idle + (1 - e.idle) * n) * Math.pow(sig, 0.75) * Math.max(0.15, 1 - 1.02 * mach + 0.5 * mach * mach) * (n < 0.02 ? Math.max(0, 1 - mach * 2) : 1);
-    const dry = clamp(n / 0.88, 0, 1), ab = clamp((n - 0.9) / 0.1, 0, 1), ram = 1 - 0.1 * mach + 0.34 * mach * mach;
+    const dry = clamp(n / 0.88, 0, 1), ab = clamp((n - 0.9) / 0.1, 0, 1), ram = 1 - 0.1 * mach + 0.34 * mach * mach - 1.2 * Math.max(0, mach - 1.7) ** 2; // tomada fixa perde pressão acima de Mach 1,7
     return (e.thrust * (e.idle + (1 - e.idle) * dry) + (e.abThrust! - e.thrust) * ab) * Math.pow(sig, 0.72) * ram;
   }
 
@@ -124,7 +124,7 @@ export class Flight {
     const plate = 2 * Math.sign(alpha) * sa * sa * Math.cos(alpha) + fl.dCL * 0.3;
     const CL = (1 - sigma) * lin + sigma * plate;
     const hb = agl / s.b, ge = hb < 1.5 ? (33 * Math.pow(Math.max(hb, 0.05), 1.5)) / (1 + 33 * Math.pow(Math.max(hb, 0.05), 1.5)) : 1;
-    const wave = mach > s.mCrit ? Math.min(s.waveCD * (mach - s.mCrit) ** 2, s.id === 'gripen' ? 0.028 : 0.3) : 0;
+    const wave = mach > s.mCrit ? Math.min(s.waveCD * (mach - s.mCrit) ** 2, s.engine.kind === 'afterburner' ? 0.028 : 0.3) : 0;
     const CD = s.CD0 + fl.dCD + s.gearCD * this.gear + s.brakeCD * this.airbrake + wave
       + (1 - sigma) * s.K * lin * lin * ge + sigma * (2 * sa * sa + 0.05);
     return { CL, CD, sigma };
@@ -220,7 +220,8 @@ export class Flight {
     if (s.engine.kind === 'prop') Myaw0 -= this.thrust * s.b * 0.012 * smooth(0.02, 0.2, this.alpha + 0.06) * (V < 80 ? 1 : 80 / V); // fator P
     // esteira da hélice mantém alguma autoridade de cauda em baixa velocidade
     const wash = s.engine.kind === 'prop' ? this.thrust * 0.35 : 0;
-    const kR = qS * s.b * s.Clda * attached, kP = (qS + wash) * s.c * s.Cmde, kY = (qS + wash) * s.b * s.Cndr;
+    const nozzle = s.engine.vector ? Math.max(0, this.thrust) * Math.sin(s.engine.vector.max) * s.engine.vector.arm : 0; // bocais móveis: não dependem do ar
+    const kR = qS * s.b * s.Clda * attached, kP = (qS + wash) * s.c * s.Cmde + nozzle, kY = (qS + wash) * s.b * s.Cndr;
 
     // --- leis de comando ---
     const ex = (x: number) => x * (0.45 + 0.55 * Math.abs(x));
@@ -228,7 +229,7 @@ export class Flight {
     let de: number, da: number, dr: number;
     if (law && V > 12) {
       const o = this.lawRates(ex(c.pitch), ex(c.roll), c.yaw, V, CL * qS);
-      const [Ir, Ip, Iy] = s.inertia, kw = s.id === 'e195' ? 2.2 : 4.5, kwr = { c172: 6, a29: 11, e195: 2.6, gripen: 16 }[s.id];
+      const [Ir, Ip, Iy] = s.inertia, kw = s.id === 'e195' ? 2.2 : 4.5, kwr = { c172: 6, a29: 11, e195: 2.6, gripen: 16, f22: 14 }[s.id];
       da = clamp((Ir * kwr * (o.p - this.p) - Mroll0) / Math.max(kR, 1), -1, 1);
       de = clamp((Ip * kw * (o.q - this.qr) - Mpitch0 - (c.pitch > 0.02 ? this.gearMoment : 0)) / Math.max(kP, 1), -1, 1);
       dr = clamp((Iy * kw * 0.7 * (o.r - this.r) - Myaw0) / Math.max(kY, 1), -1, 1);
@@ -236,7 +237,7 @@ export class Flight {
       da = ex(c.roll); de = clamp(ex(c.pitch) + c.trim, -1, 1); dr = c.yaw;
       this.gammaHold = this.bankHold = null;
     }
-    const rate = dt * (s.id === 'gripen' ? 14 : 6);
+    const rate = dt * (s.engine.kind === 'afterburner' ? 14 : 6);
     this.aileron += clamp(da - this.aileron, -rate, rate);
     this.elevator += clamp(de - this.elevator, -rate, rate);
     this.rudder += clamp(dr - this.rudder, -rate, rate);
@@ -335,7 +336,7 @@ export class Flight {
 
   /** Fly-by-wire / assistência: converte manche em taxas desejadas, com proteção de envelope. */
   private lawRates(sp: number, sr: number, yaw: number, V: number, lift: number) {
-    const s = this.s, fighter = s.id === 'gripen';
+    const s = this.s, fighter = s.engine.kind === 'afterburner';
     const bank = this.bank, pitch = this.pitch, cb = Math.cos(bank), ct = Math.cos(pitch);
     const gamma = Math.asin(clamp(this.vel.y / Math.max(this.vel.length(), 1), -1, 1));
     const aLim = s.alphaStall + this.flapAero().dA - (fighter ? 2.5 : 3) * Math.PI / 180;
@@ -369,9 +370,11 @@ export class Flight {
       q = this.gammaHold === null ? want : want + clamp((want - qPath) * 1.6, -0.35 * s.pitchRate, 0.5 * s.pitchRate); // adianta o ângulo de ataque
       if (fighter && Math.abs(bank) > 1.35) q = 0;
     }
-    if (this.onGround) q = Math.min(q, (s.tailStrike - pitch) * 2);
-    // proteção de estol e de carga
-    q = clamp(q, qPath - 2.5 * (this.alpha + aLim * 0.6), qPath + 2.5 * (aLim - this.alpha));
+    // nos caças a cauda bate antes de a asa estolar: o limite já vale nos últimos metros do pouso
+    if (this.onGround || (fighter && this.gearDown && this.agl < 8 && this.vel.y < 1)) q = Math.min(q, (s.tailStrike - pitch) * 2);
+    // proteção de estol e de carga; com bocais móveis, o modo realista libera o voo pós-estol
+    const aMax = s.engine.vector && !this.assist && !this.onGround ? aLim + (Math.PI / 3 - aLim) * smooth(0.3, 0.9, sp) : aLim;
+    q = clamp(q, qPath - 2.5 * (this.alpha + aLim * 0.6), qPath + 2.5 * (aMax - this.alpha));
     // guinada coordenada (derrapagem zero), pedal comanda derrapagem
     let hold = 0;
     if (this.onGround && Math.abs(yaw) < 0.03) {

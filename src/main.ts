@@ -41,7 +41,7 @@ function paintMenu() {
     seg<WeatherId>('Tempo', () => prefs.weather, [['limpo', 'Limpo'], ['nuvens', 'Nuvens'], ['vento', 'Turbulento']], v => { prefs.weather = v; }), optAssist(), optMode());
 }
 function buildMenu() {
-  const short: Record<AircraftId, string> = { c172: 'Cessna 172', a29: 'Super Tucano', e195: 'E195-E2', gripen: 'Gripen' };
+  const short: Record<AircraftId, string> = { c172: 'Cessna', a29: 'Super Tucano', e195: 'E195', gripen: 'Gripen', f22: 'F-22' };
   for (const id of AIRCRAFT_ORDER) { const b = document.createElement('button'); b.type = 'button'; b.textContent = short[id]; b.setAttribute('role', 'radio'); b.onclick = () => { prefs.aircraft = id; save(); paintMenu(); game.showPreview(id, prefs.time, prefs.scene); }; $('#p-list').append(b); }
   for (const id of SCENE_ORDER) { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.style.backgroundImage = `url(${import.meta.env.BASE_URL}scenes/${id}/thumb.webp)`; b.innerHTML = `<span>${SCENES[id].name}</span>`; b.onclick = () => { prefs.scene = id as SceneId; prefs.airport = 0; save(); paintMenu(); game.showPreview(prefs.aircraft, prefs.time, id); }; $('#scenes').append(b); }
   $('#about-open').onclick = () => $<HTMLDialogElement>('#about').showModal(); $('#go').onclick = () => void fly(); $('#school-open').onclick = openSchool;

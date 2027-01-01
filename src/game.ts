@@ -63,7 +63,7 @@ export class Game {
     this.preview.add(this.pvGrp, this.pvGround); this.pvGround.material.color.setRGB(0.17 + g[0] * 0.5, 0.165 + g[1] * 0.5, 0.155 + g[2] * 0.5); this.light(this.preview, time, def.latitude, [0.12, 0.12, 0.12]);
   }
   renderPreview(dt: number, offX: number, offY: number, dragYaw: number, dragPitch: number) {
-    if (!this.pv) return; this.pvT += dt * 0.09; const s = this.pv.size, port = innerHeight > innerWidth, a = this.pvT + dragYaw, d = s * (port ? 1.95 : 1.45), c = this.camera; atmo.uTime.value += dt;
+    if (!this.pv) return; this.pvT += dt * 0.09; const s = this.pv.size, port = innerHeight > innerWidth, a = this.pvT + dragYaw, d = s * (port ? 2.7 : 1.45), c = this.camera; atmo.uTime.value += dt;
     c.position.set(Math.sin(a) * d, s * 0.16 + 0.8 + Math.max(-0.1, dragPitch) * s * 0.9, -Math.cos(a) * d); c.near = 0.1; c.fov = 34; c.up.set(0, 1, 0); c.lookAt(0, this.pvGrp.position.y * 0.75, 0); c.setViewOffset(innerWidth, innerHeight, offX, offY, innerWidth, innerHeight); this.sunShadow(this.pvGrp.position, s); this.renderer.render(this.preview, c);
   }
   private sunShadow(p: Vector3, size: number) { const s = this.sun, c = s.shadow.camera, r = size * 0.72; s.position.copy(p).addScaledVector(atmo.uSunDir.value, size * 2.5); s.target.position.copy(p); s.target.updateMatrixWorld(); if (c.right !== r) { c.left = c.bottom = -r; c.right = c.top = r; c.near = size * 0.8; c.far = size * 5; c.updateProjectionMatrix(); } }
@@ -94,7 +94,7 @@ export class Game {
       // relevo à frente da cabeceira: encurta a final até haver folga
       const clear = (q: number) => { for (let k = 300; k <= q; k += 100) if (el + (k + aim) * Math.tan(g) - d.terrain(thr[0] - dx * k, thr[1] - dz * k) < 45 * Math.min(1, k / 900)) return false; return true; }; while (D > 1500 && !clear(D)) D -= 200;
       f.pos.set(thr[0] - dx * D, el + (D + aim) * Math.tan(g) + 3, thr[1] - dz * D); f.trimAt(f.s.vref * 1.06 + w.wind * 0.4, hdg, -g); }
-    else { const q = d.def.free, fast = s.aircraft === 'e195' || s.aircraft === 'gripen'; f.gearDown = f.s.gearFixed; f.pos.set(q.x, Math.max(s.alt ?? (fast ? q.altHigh : q.alt), d.terrain(q.x, q.z) + 250), q.z); f.trimAt(f.s.cruise, q.hdg, 0); }
+    else { const q = d.def.free, fast = SPECS[s.aircraft].cruise > 130; f.gearDown = f.s.gearFixed; f.pos.set(q.x, Math.max(s.alt ?? (fast ? q.altHigh : q.alt), d.terrain(q.x, q.z) + 250), q.z); f.trimAt(f.s.cruise, q.hdg, 0); }
     this.fly.set(1e9, 0, 0); this.wasIn = null; this.cq.copy(f.q); this.shake = 0; this.trees?.update(this.camera);
   }
 

@@ -2,7 +2,7 @@
 // Derivadas: C172 segue valores publicados; nos demais são estimativas calibradas pelos testes em test/flight.test.ts.
 // Cmq inclui o amortecimento por variação do ângulo de ataque. Ordens de grandeza conferidas com o JSBSim.
 
-export type AircraftId = 'c172' | 'a29' | 'e195' | 'gripen';
+export type AircraftId = 'c172' | 'a29' | 'e195' | 'gripen' | 'f22';
 export type Vec3 = [number, number, number];
 
 export interface FlapStep { label: string; deg: number; dCL: number; dCD: number; dAlphaStall: number; vmax: number }
@@ -13,6 +13,8 @@ export interface Engine {
   thrust: number;        // N total estático ao nível do mar (sem pós-combustão)
   abThrust?: number;     // N total com pós-combustão
   power?: number;        // W no eixo (hélice)
+  /** bocais móveis: braço até o CG (m) e deflexão máxima (rad) */
+  vector?: { arm: number; max: number };
   turbo?: boolean;       // turboélice: mantém potência com altitude
   spool: number;         // s (constante de tempo)
   idle: number;          // fração de empuxo em marcha lenta
@@ -113,9 +115,27 @@ export const SPECS: Record<AircraftId, AircraftSpec> = {
     gear: [{ pos: [0, -1.72, -4.6], brake: false, steer: true }, { pos: [-1.3, -1.72, 0.75], brake: true, steer: false }, { pos: [1.3, -1.72, 0.75], brake: true, steer: false }],
     hull: [{ pos: [0, -0.2, -8], what: 'nariz' }, { pos: [0, -0.55, 6.6], what: 'cauda' }, { pos: [-4.3, -0.15, 3.6], what: 'asa' }, { pos: [4.3, -0.15, 3.6], what: 'asa' }, { pos: [0, -0.95, 0], what: 'barriga' }, { pos: [0, 2.7, 6.3], what: 'cauda' }],
     maxSink: 6, gLimit: [9, -3], fbw: true, rollRate: 3.0, pitchRate: 1.0, tailStrike: 13 * D, bankHold: 68 * D,
-    vr: 130 * KT, vref: 140 * KT, vne: 750 * KT, mmo: 2.0, cruise: 380 * KT, ceiling: 16000,
+    vr: 130 * KT, vref: 145 * KT, vne: 750 * KT, mmo: 2.0, cruise: 380 * KT, ceiling: 16000,
     seats: '1 lugar', topSpeed: 'Mach 2',
+  },
+  f22: {
+    id: 'f22', name: 'F-22A Raptor', maker: 'Lockheed Martin', role: 'Caça furtivo, 5ª geração',
+    blurb: 'Dois motores e bocais móveis. Passa de Mach 1,5 sem pós-combustão. No modo Realista, aponta o nariz mesmo depois do estol.',
+    mass: 27000, inertia: [86000, 287000, 345000], S: 78, b: 13.56, c: 5.75, length: 18.92,
+    CL0: 0.03, CLa: 3.3, alphaStall: 28 * D, CD0: 0.0168, K: 0.135, gearCD: 0.02, brakeCD: 0.06, mCrit: 0.92, waveCD: 1.6,
+    Cm0: 0, Cma: -0.1, Cmq: -4.5, Cmde: 0.34,
+    CDb: 0.3, CYb: -0.9, CYdr: -0.14, Clb: -0.08, Clp: -0.28, Clr: 0.08, Clda: 0.05, Cnb: 0.17, Cnr: -0.4, Cnda: 0, Cndr: 0.07,
+    flaps: [
+      { label: 'AUTO', deg: 0, dCL: 0, dCD: 0, dAlphaStall: 0, vmax: 999 },
+      { label: 'POUSO', deg: 25, dCL: 0.45, dCD: 0.05, dAlphaStall: 0, vmax: 250 * KT }],
+    engine: { kind: 'afterburner', count: 2, thrust: 232000, abThrust: 312000, spool: 0.8, idle: 0.04, rpm: 9000, vector: { arm: 7.4, max: 20 * D } },
+    gearFixed: false,
+    gear: [{ pos: [0, -2.05, -4.95], brake: false, steer: true }, { pos: [-1.62, -2.05, 1.05], brake: true, steer: false }, { pos: [1.62, -2.05, 1.05], brake: true, steer: false }],
+    hull: [{ pos: [0, -0.2, -10.1], what: 'nariz' }, { pos: [0, -0.5, 7.4], what: 'cauda' }, { pos: [-6.7, 0, 3.0], what: 'asa' }, { pos: [6.7, 0, 3.0], what: 'asa' }, { pos: [0, -0.9, 0], what: 'barriga' }, { pos: [-3.3, 2.8, 6.2], what: 'cauda' }, { pos: [3.3, 2.8, 6.2], what: 'cauda' }],
+    maxSink: 6, gLimit: [9, -3], fbw: true, rollRate: 2.8, pitchRate: 0.95, tailStrike: 12 * D, bankHold: 68 * D,
+    vr: 130 * KT, vref: 140 * KT, vne: 800 * KT, mmo: 2.25, cruise: 400 * KT, ceiling: 18000,
+    seats: '1 lugar', topSpeed: 'Mach 2,2',
   },
 };
 
-export const AIRCRAFT_ORDER: AircraftId[] = ['c172', 'a29', 'e195', 'gripen'];
+export const AIRCRAFT_ORDER: AircraftId[] = ['c172', 'a29', 'e195', 'gripen', 'f22'];
