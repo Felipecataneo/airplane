@@ -1,0 +1,146 @@
+import { ACESFilmicToneMapping, type BufferGeometry, DirectionalLight, EqualStencilFunc, Group, HemisphereLight, IncrementStencilOp, type Material, Matrix4, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Quaternion, Scene, type Texture, Vector3, WebGLRenderer, MeshStandardMaterial, type WebGLRenderTarget } from 'three';
+import { Flight } from './sim/flight.ts';
+import { SPECS, type AircraftId } from './sim/specs.ts';
+import { buildAircraft, type AircraftModel } from './aircraft/models.ts';
+import { atmo, setTime, type TimeId, withAtmosphere } from './world/atmosphere.ts';
+import { Buildings } from './world/buildings.ts';
+import { loadScene, type SceneData } from './world/data.ts';
+import { detailTexture } from './world/noise.ts';
+import { Airports, rioLandmarks, Trees } from './world/props.ts';
+import { SCENES, type SceneId } from './world/scenes.ts';
+import { Clouds, envScene, skyDome } from './world/sky.ts';
+import { Terrain } from './world/terrain.ts';
+
+export type WeatherId = 'limpo' | 'nuvens' | 'vento';
+export type StartId = 'pista' | 'final' | 'ar';
+export interface Setup { aircraft: AircraftId; scene: SceneId; airport: number; time: TimeId; weather: WeatherId; start: StartId; assist: boolean }
+export const CAMS = ['externa', 'cabine', 'asa', 'torre'] as const;
+const WX: Record<WeatherId, { cover: number; base: number; wind: number; turb: number }> = { limpo: { cover: 0.12, base: 2100, wind: 0, turb: 0 }, nuvens: { cover: 1, base: 1500, wind: 3.5, turb: 0.28 }, vento: { cover: 1.7, base: 1250, wind: 10.5, turb: 1.1 } };
+const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt);
+
+export class Game {
+  readonly renderer: WebGLRenderer; readonly camera = new PerspectiveCamera(58, 1, 1, 420000); scene = new Scene();
+  flight: Flight | null = null; data: SceneData | null = null; model: AircraftModel | null = null; setup: Setup | null = null;
+  private terrain: Terrain | null = null; private clouds: Clouds | null = null; private buildings: Buildings | null = null; private airports: Airports | null = null; private trees: Trees | null = null;
+  private readonly sun = new DirectionalLight(0xffffff, 1); private readonly hemi = new HemisphereLight(0xffffff, 0xffffff, 1); private readonly sky = skyDome(); private readonly noise: Texture = detailTexture(); private env: WebGLRenderTarget | null = null;
+  private shadow: { src: Mesh; m: Mesh }[] = []; private readonly shadowMat: MeshBasicMaterial; private readonly shadowGrp = new Group();
+  cam: (typeof CAMS)[number] = 'externa'; private readonly cq = new Quaternion(); private readonly camPos = new Vector3(); private fly = new Vector3(1e9, 0, 0); private shake = 0;
+  readonly mobile = matchMedia('(pointer: coarse)').matches; quality = 1; private ema = 16; private tuneT = 0; frame = { dt: 16, pr: 1 };
+  // prévia do menu
+  private preview = new Scene(); private pv: AircraftModel | null = null; private pvGrp = new Group(); private pvId = ''; private pvGround: Mesh<PlaneGeometry, MeshStandardMaterial>; private pvT = 0.6;
+
+  constructor(canvas: HTMLCanvasElement) {
+    const r = (this.renderer = new WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' }));
+    r.toneMapping = ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = PCFShadowMap; r.info.autoReset = true;
+    this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(this.mobile ? 1024 : 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.03;
+    this.shadowMat = new MeshBasicMaterial({ color: 0x05070a, transparent: true, opacity: 0.5, depthWrite: false, stencilWrite: true, stencilFunc: EqualStencilFunc, stencilRef: 0, stencilZPass: IncrementStencilOp, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -30 });
+    this.pvGround = new Mesh(new PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), withAtmosphere(new MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.75 }))); this.pvGround.receiveShadow = true;
+    this.quality = this.mobile ? 0.75 : 1; this.applyQuality(); addEventListener('resize', () => this.resize()); this.resize();
+  }
+
+  resize() { const w = innerWidth, h = innerHeight; this.camera.aspect = w / h; this.renderer.setSize(w, h, false); this.camera.updateProjectionMatrix(); }
+  private applyQuality() {
+    const q = this.quality, max = Math.min(devicePixelRatio || 1, 2); this.frame.pr = Math.max(0.7, max * (0.5 + 0.5 * q)); this.renderer.setPixelRatio(this.frame.pr); this.renderer.setSize(innerWidth, innerHeight, false);
+    if (this.terrain) this.terrain.detail = 1.7 + 0.8 * q; if (this.buildings) { this.buildings.range = 5000 + 6000 * q; this.buildings.density = 0.5 + 0.5 * q; }
+  }
+  /** mantém ~60 quadros/s baixando ou subindo a qualidade aos poucos */
+  private tune(dt: number) {
+    const ms = Math.min(100, dt * 1000); this.ema += (ms - this.ema) * 0.05; this.frame.dt = this.ema; this.tuneT += dt; if (this.tuneT < 2.5) return; this.tuneT = 0; const q = this.quality;
+    if (this.ema > 22 && q > 0) this.quality = Math.max(0, q - (this.ema > 33 ? 0.3 : 0.15)); else if (this.ema < 17.5 && q < 1) this.quality = Math.min(1, q + 0.05); if (this.quality !== q) this.applyQuality();
+  }
+
+  private light(scene: Scene, time: TimeId, lat: number, ground: [number, number, number]) {
+    const t = setTime(time, lat); this.renderer.toneMappingExposure = t.exposure; this.env?.dispose(); const p = new PMREMGenerator(this.renderer); const es = envScene(ground); this.env = p.fromScene(es, 0, 0.1, 10); p.dispose();
+    scene.environment = this.env.texture; scene.environmentIntensity = 0.85; this.sun.color.copy(atmo.uSunCol.value); this.sun.intensity = 1; this.hemi.color.copy(atmo.uAmbient.value); this.hemi.groundColor.setRGB(...ground).multiplyScalar(1.5); this.hemi.intensity = 0.55; scene.add(this.sun, this.sun.target, this.hemi, this.sky);
+  }
+
+  // ---------- menu ----------
+  showPreview(id: AircraftId, time: TimeId, scene: SceneId) {
+    const key = `${id}`; const def = SCENES[scene]; const g = def.farColor;
+    if (this.pvId !== key) { if (this.pv) { this.pvGrp.remove(this.pv.root); disposeTree(this.pv.root); } this.pvId = key; this.pv = buildAircraft(id); this.pvGrp.add(this.pv.root); const s = SPECS[id], f = new Flight(s, { height: () => 0, isWater: () => false, obstacle: () => -Infinity }); f.placeOnGround(0, 0, 0); for (let i = 0; i < 400; i++) f.step(1 / 200); f.propRpm = 0; this.pvGrp.position.y = f.pos.y; this.pv.update(f, 0); }
+    this.preview.add(this.pvGrp, this.pvGround); this.pvGround.material.color.setRGB(0.17 + g[0] * 0.5, 0.165 + g[1] * 0.5, 0.155 + g[2] * 0.5); this.light(this.preview, time, def.latitude, [0.12, 0.12, 0.12]);
+  }
+  renderPreview(dt: number, offX: number, offY: number, dragYaw: number, dragPitch: number) {
+    if (!this.pv) return; this.pvT += dt * 0.09; const s = this.pv.size, port = innerHeight > innerWidth, a = this.pvT + dragYaw, d = s * (port ? 1.95 : 1.45), c = this.camera; atmo.uTime.value += dt;
+    c.position.set(Math.sin(a) * d, s * 0.16 + 0.8 + Math.max(-0.1, dragPitch) * s * 0.9, -Math.cos(a) * d); c.near = 0.1; c.fov = 34; c.up.set(0, 1, 0); c.lookAt(0, this.pvGrp.position.y * 0.75, 0); c.setViewOffset(innerWidth, innerHeight, offX, offY, innerWidth, innerHeight); this.sunShadow(this.pvGrp.position, s); this.renderer.render(this.preview, c);
+  }
+  private sunShadow(p: Vector3, size: number) { const s = this.sun, c = s.shadow.camera, r = size * 0.72; s.position.copy(p).addScaledVector(atmo.uSunDir.value, size * 2.5); s.target.position.copy(p); s.target.updateMatrixWorld(); if (c.right !== r) { c.left = c.bottom = -r; c.right = c.top = r; c.near = size * 0.8; c.far = size * 5; c.updateProjectionMatrix(); } }
+
+  // ---------- voo ----------
+  async load(s: Setup, onProgress: (f: number) => void) {
+    this.camera.clearViewOffset(); const def = SCENES[s.scene];
+    if (!this.data || this.data.def.id !== s.scene) {
+      this.unloadWorld(); const d = (this.data = await loadScene(def, Math.min(this.renderer.capabilities.maxTextureSize, this.mobile && (navigator as { deviceMemory?: number }).deviceMemory! <= 3 ? 2048 : 4096), f => onProgress(f * 0.85)));
+      this.terrain = new Terrain(d, this.noise); this.buildings = await Buildings.create(d); this.airports = new Airports(d, { value: this.noise }); this.trees = new Trees(d, this.mobile ? 5000 : 9000);
+      this.scene.add(this.terrain.mesh, this.airports.group, this.trees.mesh); if (this.buildings) this.scene.add(this.buildings.group); if (s.scene === 'rio') this.scene.add(rioLandmarks(d));
+    }
+    onProgress(0.9); this.light(this.scene, s.time, def.latitude, def.farColor); const w = WX[s.weather]; if (this.clouds) { this.scene.remove(this.clouds.group); this.clouds.dispose(); }
+    this.clouds = new Clouds(w.cover * (this.mobile ? 0.7 : 1), w.base + (def.sea ? 0 : def.farHeight * 1.5 + 300)); this.scene.add(this.clouds.group);
+    if (this.model) { this.scene.remove(this.model.root); disposeTree(this.model.root); } this.model = buildAircraft(s.aircraft); this.scene.add(this.model.root);
+    this.shadowGrp.clear(); this.shadow = []; this.model.root.traverse(o => { const m = o as Mesh; if (!m.isMesh || m.userData.noShadow || (m.material as Material).transparent) return; const q = new Mesh(m.geometry as BufferGeometry, this.shadowMat); q.matrixAutoUpdate = q.matrixWorldAutoUpdate = false; q.frustumCulled = false; q.renderOrder = 3; this.shadow.push({ src: m, m: q }); this.shadowGrp.add(q); }); this.scene.add(this.shadowGrp);
+    this.setup = s; this.applyQuality(); this.reset(); this.place(0, true); this.terrain!.update(this.camera); await this.renderer.compileAsync(this.scene, this.camera).catch(() => {}); onProgress(1);
+  }
+
+  reset() {
+    const s = this.setup!, d = this.data!, w = WX[s.weather], f = (this.flight = new Flight(SPECS[s.aircraft], d)), ap = d.def.airports[s.airport] ?? d.def.airports[0], r = d.runways[ap.runway], e = ap.end;
+    const hdg = Math.atan2(r.dx, -r.dz) + (e ? Math.PI : 0), dx = Math.sin(hdg), dz = -Math.cos(hdg), thr = e ? r.b : r.a, wa = hdg + 0.6; f.assist = s.assist;
+    // vento sopra de quase frente para a pista em uso
+    f.weather.wind.set(-Math.sin(wa) * w.wind, 0, Math.cos(wa) * w.wind); f.weather.turbulence = w.turb;
+    if (s.start === 'pista') { f.setFlaps(1); f.flap = 1; const t = Math.min(30 + f.s.length * 0.6, 60); f.placeOnGround(thr[0] + dx * t, thr[1] + dz * t, hdg); }
+    else if (s.start === 'final') {
+      const el = e ? r.hb : r.ha; f.setFlaps(f.s.flaps.length - 1); let D = s.aircraft === 'c172' ? 2600 : s.aircraft === 'a29' ? 3600 : 5200; const g = 3.1 * Math.PI / 180, aim = 300;
+      // relevo à frente da cabeceira: encurta a final até haver folga
+      const clear = (q: number) => { for (let k = 300; k <= q; k += 100) if (el + (k + aim) * Math.tan(g) - d.terrain(thr[0] - dx * k, thr[1] - dz * k) < 45 * Math.min(1, k / 900)) return false; return true; }; while (D > 1500 && !clear(D)) D -= 200;
+      f.pos.set(thr[0] - dx * D, el + (D + aim) * Math.tan(g) + 3, thr[1] - dz * D); f.trimAt(f.s.vref * 1.06 + w.wind * 0.4, hdg, -g); }
+    else { const q = d.def.free, fast = s.aircraft === 'e195' || s.aircraft === 'gripen'; f.gearDown = f.s.gearFixed; f.pos.set(q.x, Math.max(fast ? q.altHigh : q.alt, d.terrain(q.x, q.z) + 250), q.z); f.trimAt(f.s.cruise, q.hdg, 0); }
+    this.fly.set(1e9, 0, 0); this.wasIn = null; this.cq.copy(f.q); this.shake = 0; this.trees?.update(this.camera);
+  }
+
+  update(dt: number, paused: boolean, look: { yaw: number; pitch: number; active: boolean; zoom: number }) {
+    const f = this.flight!, m = this.model!; this.tune(dt); if (!paused) { f.update(dt); atmo.uTime.value += dt; }
+    m.root.position.copy(f.pos); m.root.quaternion.copy(f.q); m.update(f, paused ? 0 : dt); m.root.updateMatrixWorld(true);
+    if (!look.active) { const k = damp(this.cam === 'cabine' ? 2.5 : 0.8, dt); look.yaw = Math.atan2(Math.sin(look.yaw), Math.cos(look.yaw)); if (!paused && (f.tas > 15 || this.cam === 'cabine')) { look.yaw -= look.yaw * k; look.pitch -= look.pitch * k; } }
+    this.lookState = look; this.place(dt, false); this.groundShadow(f); this.sunShadow(f.pos, m.size);
+    this.terrain!.update(this.camera); this.clouds!.update(this.camera, dt); this.buildings?.update(this.camera); this.airports!.update(this.camera); this.trees!.update(this.camera); this.renderer.render(this.scene, this.camera);
+  }
+
+  private wasIn: boolean | null = null;
+  private lookState = { yaw: 0, pitch: 0, active: false, zoom: 1 };
+  private place(dt: number, snap: boolean) {
+    const f = this.flight!, m = this.model!, c = this.camera, L = this.lookState, s = m.size, port = innerHeight > innerWidth, Y = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0); let fov = port ? 74 : 56, near = 0.5;
+    const inside = this.cam === 'cabine'; if (this.wasIn !== inside) { this.wasIn = inside; m.root.traverse(o => { if (o.userData.pilot || (o.userData.outside && o.parent === m.root)) o.visible = !inside; }); }
+    if (!f.crashed) this.shake = Math.min(1, (f.stall > 0.3 && !f.onGround ? 0.5 : 0) + (f.onGround ? Math.min(0.35, f.tas / 200) : 0) + Math.max(0, f.nz - 5) * 0.06); const sh = this.shake * (inside ? 0.012 : 0.02), t = f.time;
+    if (this.cam === 'externa') {
+      this.cq.slerp(f.q, snap ? 1 : damp(f.onGround ? 6 : 4.2, dt)); const d = s * (port ? 1.8 : 1.2) * L.zoom + 2 + Math.min(4, f.tas * 0.012) * (s / 12), q = this.cq.clone(), fw = new Vector3(0, 0, -1).applyQuaternion(q), flat = Math.atan2(fw.x, -fw.z);
+      // câmera acompanha o avião, mas rola só em parte: mantém a noção de horizonte
+      const lv = new Quaternion().setFromAxisAngle(Y, -flat).multiply(new Quaternion().setFromAxisAngle(X, Math.asin(Math.max(-1, Math.min(1, fw.y))))); const up = new Vector3(0, 1, 0).applyQuaternion(q); if (up.y > 0.15) q.slerp(lv, 0.62 * Math.min(1, (up.y - 0.15) * 2));
+      const o = new Vector3(0, s * 0.27 + 0.6, d).applyAxisAngle(X, -L.pitch).applyAxisAngle(Y, L.yaw).applyQuaternion(q); this.camPos.copy(f.pos).add(o); const g = this.data!.height(this.camPos.x, this.camPos.z) + Math.min(1.6, s * 0.12); if (this.camPos.y < g) this.camPos.y = g;
+      c.position.copy(this.camPos); c.up.copy(new Vector3(0, 1, 0).applyQuaternion(q)); c.lookAt(new Vector3(0, s * (port ? 0.1 : 0.2), -s * 0.5 * Math.cos(L.yaw)).applyQuaternion(q).add(f.pos)); fov += Math.min(8, f.tas * 0.02); near = Math.min(3, d * 0.25);
+    } else if (inside) {
+      c.position.set(...m.eye).applyQuaternion(f.q).add(f.pos); c.quaternion.copy(f.q).multiply(new Quaternion().setFromAxisAngle(Y, L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, L.pitch)); fov = (port ? 80 : 62) * Math.min(1.2, L.zoom); near = 0.18;
+    } else if (this.cam === 'asa') {
+      const p = m.tips[1]; c.position.set(p[0] * 0.72, p[1] + s * 0.1, p[2] + s * 0.3).applyQuaternion(f.q).add(f.pos); c.up.set(0, 1, 0).applyQuaternion(f.q); c.quaternion.copy(f.q).multiply(new Quaternion().setFromAxisAngle(Y, 0.34 + L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, -0.08 + L.pitch)); fov = port ? 80 : 64; near = 0.3;
+    } else {
+      const dist = this.fly.distanceTo(f.pos), far = Math.max(260, f.tas * 5.5); if (dist > far) { const v = f.tas > 5 ? f.vel.clone().normalize() : new Vector3(0, 0, -1).applyQuaternion(f.q); const side = new Vector3().crossVectors(v, Y).normalize(); this.fly.copy(f.pos).addScaledVector(v, far * 0.72).addScaledVector(side, s * 2.2 * (Math.sin(t) > 0 ? 1 : -1)); this.fly.y += s * 0.2; this.fly.y = Math.max(this.fly.y, this.data!.height(this.fly.x, this.fly.z) + 2.5, this.data!.obstacle(this.fly.x, this.fly.z) + 3); }
+      c.position.copy(this.fly); c.up.set(0, 1, 0); c.lookAt(f.pos); const dd = c.position.distanceTo(f.pos); fov = Math.max(5, Math.min(62, (Math.atan((s * 1.35) / dd) * 2 * 57.3) * (port ? 1.7 : 1))) * L.zoom; near = Math.max(0.5, Math.min(4, dd * 0.1));
+    }
+    if (sh) { c.position.x += Math.sin(t * 71) * sh * s * 0.1; c.position.y += Math.sin(t * 93 + 1) * sh * s * 0.1; }
+    c.fov = Math.min(95, fov); c.near = near; c.updateProjectionMatrix(); c.updateMatrixWorld();
+  }
+
+  /** Sombra do avião projetada no plano do chão. */
+  private groundShadow(f: Flight) {
+    const L = atmo.uSunDir.value, d = this.data!, k = Math.min(f.agl, 400) / Math.max(L.y, 0.08), gx = f.pos.x - L.x * k, gz = f.pos.z - L.z * k, h = d.height(gx, gz), e = this.model!.size * 0.4; const on = f.agl < 260 && f.agl / Math.max(L.y, 0.08) < 900; this.shadowGrp.visible = on; if (!on) return;
+    const n = new Vector3(d.height(gx - e, gz) - d.height(gx + e, gz), 2 * e, d.height(gx, gz - e) - d.height(gx, gz + e)).normalize(), D = n.x * gx + n.y * (h + 0.05) + n.z * gz, nl = n.dot(L); if (nl < 0.03) { this.shadowGrp.visible = false; return; }
+    const P = new Matrix4().set(1 - L.x * n.x / nl, -L.x * n.y / nl, -L.x * n.z / nl, L.x * D / nl, -L.y * n.x / nl, 1 - L.y * n.y / nl, -L.y * n.z / nl, L.y * D / nl, -L.z * n.x / nl, -L.z * n.y / nl, 1 - L.z * n.z / nl, L.z * D / nl, 0, 0, 0, 1);
+    this.shadowMat.opacity = 0.56 * Math.max(0, 1 - f.agl / 260); for (const s of this.shadow) { let v = true; for (let o = s.src as Mesh['parent']; o && v; o = o.parent) v = o.visible; s.m.visible = v; if (v) s.m.matrixWorld.multiplyMatrices(P, s.src.matrixWorld); }
+  }
+
+  private unloadWorld() {
+    for (const o of [...this.scene.children]) this.scene.remove(o); this.terrain?.dispose(); this.buildings?.dispose(); this.trees?.dispose(); this.clouds?.dispose(); if (this.airports) disposeTree(this.airports.group); this.data?.dispose();
+    this.terrain = this.buildings = this.trees = this.clouds = this.airports = null; this.data = null; this.model = null;
+  }
+}
+
+function disposeTree(g: Group) { g.traverse(o => { const m = o as Mesh; if (!m.geometry) return; m.geometry.dispose(); for (const q of Array.isArray(m.material) ? m.material : [m.material]) { const s = q as MeshStandardMaterial; s.map?.dispose(); s.roughnessMap?.dispose(); s.dispose(); } }); }
+

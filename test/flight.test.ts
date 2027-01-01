@@ -1,0 +1,87 @@
+// Valida o modelo contra desempenho publicado (tolerâncias largas: é um jogo, não um simulador certificado).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Flight, isa, G } from '../src/sim/flight.ts';
+import { SPECS, type AircraftId } from '../src/sim/specs.ts';
+
+const KT = 0.514444, flat = { height: () => 0, isWater: () => false, obstacle: () => -Infinity };
+const mk = (id: AircraftId, h = 1000) => { const f = new Flight(SPECS[id], flat); f.pos.y = h; f.gearDown = f.s.gearFixed; return f; };
+const run = (f: Flight, t: number, cb?: () => void) => { for (let i = 0; i < t * 50; i++) { cb?.(); f.update(0.02); } };
+const within = (v: number, a: number, b: number, what: string) => { console.log(`  ${what}: ${v.toFixed(1)}  [${a}..${b}]`); assert.ok(v >= a && v <= b, `${what} = ${v.toFixed(1)} fora de ${a}..${b}`); };
+
+test('ISA', () => { assert.ok(Math.abs(isa(0).rho - 1.225) < 1e-3); assert.ok(Math.abs(isa(11000).rho - 0.3639) < 2e-3); });
+
+const PERF: Record<AircraftId, { stall: [number, number]; vmax: [number, number, number]; climb: [number, number]; roll: [number, number] }> = {
+  //            estol pouso (KIAS)   vmax KTAS @ alt(m)        subida ft/min       corrida de decolagem (m)
+  c172:   { stall: [36, 48],   vmax: [115, 135, 300],    climb: [600, 950],    roll: [180, 420] },
+  a29:    { stall: [70, 92],   vmax: [280, 335, 3000],   climb: [3000, 5200],  roll: [200, 650] },
+  e195:   { stall: [88, 118],  vmax: [440, 520, 10500],  climb: [2000, 6500],  roll: [800, 1700] },
+  gripen: { stall: [95, 140],  vmax: [1000, 1250, 11000], climb: [25000, 65000], roll: [250, 800] },
+};
+
+for (const id of Object.keys(PERF) as AircraftId[]) {
+  const P = PERF[id], s = SPECS[id];
+  test(`${id}: voo trimado estável (assistido e direto)`, () => {
+    for (const assist of [true, false]) {
+      const f = mk(id); f.assist = assist; f.trimAt(s.cruise, 0.5); run(f, 40);
+      assert.equal(f.crashed, null); within(Math.abs(f.pos.y - 1000), 0, assist ? 25 : 150, `${id} desvio de altitude ${assist ? 'assist' : 'direto'}`);
+      within(Math.abs(f.bank * 57.3), 0, assist ? 1 : 25, 'inclinação');
+    }
+  });
+  test(`${id}: velocidade de estol em configuração de pouso`, () => {
+    const f = mk(id, 1500); f.gearDown = true; f.setFlaps(9); f.trimAt(s.vref, 0); f.ctl.throttle = 0;
+    let vmin = 999; run(f, 60, () => { f.ctl.pitch = f.vel.y < 0 ? 1 : 0.2; if (f.nz > 0.93 && f.agl > 100) vmin = Math.min(vmin, f.ias); });
+    within(vmin / KT, ...P.stall, `${id} Vs0 KIAS`);
+  });
+  test(`${id}: velocidade máxima`, () => {
+    const f = mk(id, P.vmax[2]); f.trimAt(s.cruise * (id === 'c172' ? 1 : 1.25), 0); f.ctl.throttle = 1;
+    run(f, 320); within(f.tas / KT, P.vmax[0], P.vmax[1], `${id} Vmax KTAS`);
+  });
+  test(`${id}: razão de subida (excesso de potência ao nível do mar)`, () => {
+    let best = 0;
+    for (let V = s.vref; V < s.vne; V += 5) {
+      const f = mk(id, 0), t = f.trimAt(V, 0); if (t.throttle > 0.999) continue;
+      const { rho, a } = isa(0), W = s.mass * G, T = f.thrustAt(1, V, rho, V / a), D = f.thrustAt(t.throttle, V, rho, V / a);
+      best = Math.max(best, ((T - D) * V) / W * 196.85);
+    }
+    within(best, ...P.climb, `${id} subida ft/min`);
+  });
+  test(`${id}: manche todo para o lado logo após decolar não derruba o avião (assistida)`, () => {
+    const f = new Flight(s, flat); f.setFlaps(1); f.flap = 1; f.placeOnGround(0, 0, 0); f.ctl.throttle = 1;
+    while (f.ias < s.vr * 1.06 && f.time < 90) f.update(0.02);
+    f.ctl.pitch = 0.5; while (f.agl < 30 && f.time < 120) { f.ctl.pitch = f.pitch < 0.17 ? 0.5 : 0; f.update(0.02); }
+    f.ctl.pitch = 0; f.ctl.roll = 1; run(f, 1.5); f.ctl.roll = 0; let lo = 1e9; run(f, 12, () => { lo = Math.min(lo, f.agl); });
+    assert.equal(f.crashed, null); within(lo, 15, 2000, `${id} altura mínima m`);
+  });
+  test(`${id}: meio manche basta para tirar o avião do chão (assistida)`, () => {
+    const f = new Flight(s, flat); f.setFlaps(1); f.flap = 1; f.placeOnGround(0, 0, 0); f.ctl.throttle = 1;
+    while (f.ias < s.vr && f.time < 90) f.update(0.02);
+    const t0 = f.time; while (f.onGround && f.time < t0 + 20) { f.ctl.pitch = f.pitch < 0.17 ? 0.6 : 0; f.update(0.02); }
+    assert.equal(f.crashed, null); within(f.time - t0, 0, 5, `${id} rotação s`);
+  });
+  test(`${id}: curva assistida mantém altitude`, () => {
+    const f = mk(id, 1500); f.trimAt(s.cruise, 0); f.ctl.throttle = Math.min(1, f.ctl.throttle + 0.25); f.ctl.roll = 1; let t = 0;
+    while (Math.abs(f.bank) < Math.min(s.bankHold, 1.05) && t++ < 500) f.update(0.02);
+    f.ctl.roll = 0; let lo = 0; run(f, 25, () => { lo = Math.min(lo, f.pos.y - 1500); });
+    within(Math.abs(f.bank * 57.3), 20, 85, 'inclinação retida'); within(lo, id === 'gripen' ? -60 : -35, 0, `${id} perda máxima de altura`); within(Math.abs(f.vel.y), 0, 2.5, 'vertical ao fim m/s');
+  });
+  test(`${id}: decolagem, curva e pouso sem quebrar`, () => {
+    const f = new Flight(s, flat); f.setFlaps(1); f.placeOnGround(0, 0, 0); run(f, 2); assert.equal(f.crashed, null);
+    within(f.vel.length(), 0, 0.1, 'parado no freio');
+    f.ctl.throttle = 1; let roll = 0, drift = 0;
+    run(f, 60, () => { if (f.ias > s.vr && f.agl < 300) f.ctl.pitch = f.pitch < 0.15 ? 0.6 : 0; if (f.onGround) { roll = -f.pos.z; drift = Math.abs(f.pos.x); } });
+    assert.equal(f.crashed, null); within(roll, ...P.roll, `${id} corrida de decolagem m`); within(drift, 0, 8, 'desvio lateral na pista');
+    assert.ok(f.agl > 50, 'deveria estar voando');
+    f.ctl.pitch = 0; f.ctl.roll = 0.5; run(f, 1.5); f.ctl.roll = 0; run(f, 10); assert.ok(Math.abs(f.bank) > 0.1, 'deveria manter a curva'); assert.equal(f.crashed, null);
+    // aproximação de 3° com arredondamento simples
+    const l = new Flight(s, flat); l.setFlaps(9); l.pos.set(0, 150, 0); l.trimAt(s.vref * 1.03, 0, -3 * Math.PI / 180); let rolled = false;
+    run(l, 110, () => {
+      const h = l.agl + Math.min(...s.gear.map(g => g.pos[1])), flare = s.vref * 0.16;
+      const want = h > flare ? -Math.sin(0.052) * l.vel.length() : -0.5 - (h / flare) * 2.2;
+      if (!l.onGround && !rolled) { l.ctl.pitch = Math.max(-0.4, Math.min(0.5, (want - l.vel.y) * 0.22)); if (h < flare) l.ctl.throttle = 0; }
+      else { rolled = true; l.ctl.throttle = 0; l.ctl.pitch = 0; l.ctl.brake = true; }
+    });
+    assert.equal(l.crashed, null); assert.ok(l.touchdown, 'deveria ter tocado'); within(l.touchdown!.sink * 196.85, 0, 500, `${id} toque ft/min`);
+    within(l.vel.length(), 0, 1, 'parou'); within(-l.pos.z, 1000, 6000, 'distância total');
+  });
+}

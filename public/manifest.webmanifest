@@ -1,0 +1,1 @@
+{ "name": "Aeroplano", "short_name": "Aeroplano", "lang": "pt-BR", "start_url": "/", "display": "fullscreen", "orientation": "landscape", "background_color": "#16242c", "theme_color": "#16242c", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }, { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }] }

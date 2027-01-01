@@ -1,0 +1,130 @@
+import { BufferAttribute, Color, DataTexture, type Camera, Frustum, Box3, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, ShaderMaterial, Texture, Vector3, DynamicDrawUsage } from 'three';
+import { ATMO_GLSL, atmo } from './atmosphere.ts';
+import type { SceneData } from './data.ts';
+
+// Relevo CDLOD (Strugar 2009): uma única grade instanciada por nó de quadtree, deslocada no vertex shader,
+// com transição contínua entre níveis (sem "pulos" visíveis nem frestas).
+const GRID = 32, LEVELS = 10, LEAF = 640, ROOT = LEAF * 2 ** LEVELS, MAX = 900;
+
+export class Terrain {
+  readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  private readonly inst: InstancedBufferAttribute; private readonly data: SceneData;
+  private readonly bounds = new Map<number, [number, number]>();
+  private readonly fr = new Frustum(); private readonly m = new Matrix4(); private readonly box = new Box3(); private readonly cam = new Vector3();
+  /** multiplicador de distância de detalhe */
+  detail = 2.3; nodes = 0;
+
+  constructor(data: SceneData, noise: Texture) {
+    this.data = data;
+    const g = new InstancedBufferGeometry(), N = GRID + 1, p = new Float32Array(N * N * 3), idx: number[] = [];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) p.set([x, 0, y], (y * N + x) * 3);
+    for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) { const a = y * N + x, b = a + 1, c = a + N, d = c + 1; idx.push(a, c, b, b, c, d); }
+    g.setAttribute('position', new BufferAttribute(p, 3)); g.setIndex(idx);
+    this.inst = new InstancedBufferAttribute(new Float32Array(MAX * 4), 4); this.inst.setUsage(DynamicDrawUsage); g.setAttribute('node', this.inst);
+    const d = data, blank = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
+    const mat = new ShaderMaterial({
+      glslVersion: GLSL3,
+      uniforms: {
+        ...atmo, tH: { value: d.inner.texture() }, tHo: { value: d.outer ? d.outer.texture() : blank }, tN: { value: d.inner.normals() }, tNo: { value: d.outer ? d.outer.normals() : blank },
+        tC: { value: d.tex.inner }, tCo: { value: d.tex.outer ?? blank }, tW: { value: d.tex.water }, tWo: { value: d.tex.waterOuter ?? blank }, tD: { value: noise },
+        uSize: { value: d.inner.size }, uSizeO: { value: d.outer?.size ?? 1 }, uOuter: { value: d.outer ? 1 : 0 }, uDetail: { value: this.detail },
+        uFarH: { value: d.def.farHeight }, uFarC: { value: new Color().setRGB(...d.def.farColor) }, uSeaC: { value: new Color().setRGB(...d.def.seaColor) }, uFarSea: { value: d.def.sea ? 1 : 0 },
+      },
+      vertexShader: /* glsl */`
+        in vec4 node; out vec3 vP;
+        uniform highp sampler2D tH, tHo; uniform float uSize, uSizeO, uOuter, uFarH, uDetail;
+        float bil(highp sampler2D t, vec2 uv) {
+          ivec2 s = textureSize(t, 0); vec2 p = clamp(uv, 0.0, 1.0) * vec2(s - 1); ivec2 i = min(ivec2(p), s - 2); vec2 f = p - vec2(i);
+          float a = texelFetch(t, i, 0).r, b = texelFetch(t, i + ivec2(1,0), 0).r, c = texelFetch(t, i + ivec2(0,1), 0).r, d = texelFetch(t, i + ivec2(1,1), 0).r;
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+        float H(vec2 p) {
+          float e = max(abs(p.x), abs(p.y)), w = clamp((uSize * 0.5 - e) / 900.0, 0.0, 1.0), o = uFarH;
+          if (uOuter > 0.5 && w < 1.0) o = mix(o, bil(tHo, p / uSizeO + 0.5), clamp((uSizeO * 0.5 - e) / 5000.0, 0.0, 1.0));
+          return w > 0.0 ? mix(o, bil(tH, p / uSize + 0.5), w) : o;
+        }
+        void main() {
+          float cell = node.z / ${GRID}.0; vec2 p = node.xy + position.xz * cell;
+          float h = H(p), d = distance(cameraPosition, vec3(p.x, h, p.y)), R = node.z * uDetail;
+          float k = clamp((d / R - 0.72) / 0.24, 0.0, 1.0);
+          p -= fract(position.xz * 0.5) * 2.0 * cell * k;
+          vP = vec3(p.x, H(p), p.y);
+          gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+        }`,
+      fragmentShader: /* glsl */`
+        precision highp float; in vec3 vP; out vec4 outC;
+        uniform sampler2D tN, tNo, tC, tCo, tW, tWo, tD; uniform float uSize, uSizeO, uOuter, uFarSea; uniform vec3 uFarC, uSeaC;
+        ${ATMO_GLSL}
+        vec3 nrm(vec4 t) { vec2 n = (t.xy * 255.0 - 128.0) / 127.0; return vec3(n.x, sqrt(max(0.0, 1.0 - dot(n, n))), n.y); }
+        #define gl_FragColor outC
+        void main() {
+          vec2 p = vP.xz; float e = max(abs(p.x), abs(p.y)), dist = distance(cameraPosition, vP);
+          float wi = clamp((uSize * 0.5 - e) / 900.0, 0.0, 1.0), wo = uOuter * clamp((uSizeO * 0.5 - e) / 9000.0, 0.0, 1.0);
+          // ruído deforma levemente a leitura: disfarça os pixels de 10 m vistos de perto
+          vec4 n1 = texture(tD, p / 41.0), n2 = texture(tD, p / 9.0 + 0.37), n3 = texture(tD, p / 310.0);
+          float near = exp(-dist / 1400.0), vnear = exp(-dist / 260.0);
+          vec2 q = p + (n1.ba - 0.5) * 11.0 * near;
+          vec3 c = uFarC, N = vec3(0.0, 1.0, 0.0); float wat = uFarSea * step(vP.y, 1.0);
+          if (wo > 0.0) { vec2 u = q / uSizeO + 0.5; c = mix(c, texture(tCo, u).rgb, wo); N = mix(N, nrm(texture(tNo, u)), wo); wat = mix(wat, texture(tWo, u).r, wo); }
+          if (wi > 0.0) { vec2 u = q / uSize + 0.5; c = mix(c, texture(tC, u).rgb, wi); N = mix(N, nrm(texture(tN, p / uSize + 0.5)), wi); wat = mix(wat, texture(tW, p / uSize + 0.5).r, wi); }
+          N = normalize(N); vec3 V = (cameraPosition - vP) / dist;
+          float lum = dot(c, vec3(0.3, 0.55, 0.15));
+          // vegetação recebe relevo de copa; solo/rocha recebem granulação
+          float veg = smoothstep(0.95, 1.25, c.g / max(0.5 * (c.r + c.b), 0.004)) * (1.0 - smoothstep(0.1, 0.3, lum));
+          float gr = (n1.b - 0.5) * 0.9 * near + (n2.a - 0.5) * 0.8 * vnear + (n3.b - 0.5) * 0.22;
+          c = c * (1.0 + gr * mix(0.75, 1.25, veg)) * 1.28 + 0.004; float snow = smoothstep(0.3, 0.8, lum); c = mix(c, vec3(dot(c, vec3(0.3333))) * vec3(0.97, 1.0, 1.04), 0.7 * snow) * (1.0 - 0.46 * snow); // neve não satura
+          N = normalize(N + vec3(n1.r - 0.5, 0.0, n1.g - 0.5) * near * mix(0.25, 0.9, veg));
+          float ndl = max(dot(N, uSunDir), 0.0);
+          // a foto já traz sombreamento próprio: suaviza o sol calculado para não escurecer duas vezes
+          vec3 lit = c * (uSunCol * mix(ndl, 0.55 * max(uSunDir.y, 0.12) + 0.45 * ndl, 0.35 * (1.0 - smoothstep(0.3, 0.7, lum))) * 0.72 + uAmbient * (0.72 + 0.28 * N.y) * (1.0 - 0.3 * snow));
+          // --- água ---
+          float sea = smoothstep(0.45, 0.65, wat);
+          if (sea > 0.0) {
+            vec2 t = vec2(uTime, uTime * 0.7); float fl = 1.0 / (1.0 + dist / 900.0), fm = 1.0 / (1.0 + dist / 9000.0);
+            vec2 w = (texture(tD, p / 23.0 + t * 0.045).rg - 0.5) * fl + (texture(tD, p.yx / 57.0 - t * 0.02).rg - 0.5) * fl
+                   + (texture(tD, p / 290.0 + t * 0.006).rg - 0.5) * 0.8 * fm + (texture(tD, p.yx / 1700.0 - t * 0.0012).rg - 0.5) * 0.35;
+            vec3 Nw = normalize(vec3(w.x * 0.42, 1.0, w.y * 0.42));
+            float f = 0.02 + 0.98 * pow(1.0 - max(dot(Nw, V), 0.0), 5.0) * 0.78;
+            vec3 R = reflect(-V, Nw); R.y = abs(R.y);
+            vec3 body = mix(uSeaC, c * 0.9, 0.42) * (uSunCol * max(uSunDir.y, 0.05) * 0.5 + uAmbient);
+            float rough = mix(420.0, 70.0, clamp(dist / 12000.0, 0.0, 1.0)), sp = pow(max(dot(normalize(V + uSunDir), Nw), 0.0), rough);
+            vec3 wc = mix(body, skyColor(R, cameraPosition.y), f) + uSunCol * sp * (rough + 8.0) * 0.012 * (0.05 + f);
+            lit = mix(lit, wc, sea);
+          }
+          outC = vec4(aerial(lit, vP, cameraPosition), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.mesh = new Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
+  }
+
+  /** min/max de altura por nó, calculado sob demanda e guardado. */
+  private range(level: number, x: number, z: number, size: number): [number, number] {
+    const key = (level * 4096 + Math.round((x + ROOT / 2) / size)) * 4096 + Math.round((z + ROOT / 2) / size);
+    let r = this.bounds.get(key); if (r) return r;
+    let a = Infinity, b = -Infinity; const k = Math.min(24, Math.max(8, Math.round(size / 60)));
+    for (let j = 0; j <= k; j++) for (let i = 0; i <= k; i++) { const h = this.data.terrain(x + size * i / k, z + size * j / k); if (h < a) a = h; if (h > b) b = h; }
+    const pad = 20 + (b - a) * 0.25; r = [a - pad, b + pad]; this.bounds.set(key, r); return r;
+  }
+
+  update(camera: Camera) {
+    this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.fr.setFromProjectionMatrix(this.m);
+    this.cam.setFromMatrixPosition(camera.matrixWorld); this.nodes = 0; this.mesh.material.uniforms.uDetail.value = this.detail;
+    this.visit(LEVELS, -ROOT / 2, -ROOT / 2, ROOT);
+    this.mesh.geometry.instanceCount = this.nodes; this.inst.clearUpdateRanges(); this.inst.addUpdateRange(0, this.nodes * 4); this.inst.needsUpdate = true;
+  }
+
+  private visit(level: number, x: number, z: number, size: number) {
+    const [lo, hi] = this.range(level, x, z, size);
+    this.box.min.set(x, lo, z); this.box.max.set(x + size, hi, z + size);
+    if (!this.fr.intersectsBox(this.box)) return;
+    if (level > 0 && this.box.distanceToPoint(this.cam) < (size / 2) * this.detail) {
+      const h = size / 2; this.visit(level - 1, x, z, h); this.visit(level - 1, x + h, z, h); this.visit(level - 1, x, z + h, h); this.visit(level - 1, x + h, z + h, h); return;
+    }
+    if (this.nodes >= MAX) return;
+    this.inst.setXYZW(this.nodes++, x, z, size, level);
+  }
+
+  dispose() { this.mesh.geometry.dispose(); for (const u of Object.values(this.mesh.material.uniforms)) if ((u.value as Texture)?.isTexture) (u.value as Texture).dispose(); this.mesh.material.dispose(); }
+}

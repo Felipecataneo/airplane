@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Aeroplano: simulador de voo no celular</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Pilote um Cessna, um Super Tucano, um E195-E2 ou um Gripen sobre relevo e imagens de satélite reais, direto no navegador.">
+<meta name="theme-color" content="#16242c">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Aeroplano">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png">
+</head>
+<body data-state="menu">
+<canvas id="view" aria-label="Vista do voo"></canvas>
+<canvas id="hud" aria-hidden="true"></canvas>
+
+<main id="menu">
+  <section id="plane" aria-label="Avião">
+    <p id="p-role"></p>
+    <h1 id="p-name"></h1>
+    <p id="p-blurb"></p>
+    <dl id="p-spec"></dl>
+    <div id="p-list" role="radiogroup" aria-label="Escolha o avião"></div>
+  </section>
+  <section id="plan" aria-label="Plano de voo">
+    <div id="scenes" role="radiogroup" aria-label="Escolha o lugar"></div>
+    <p id="s-blurb"></p>
+    <div id="opts"></div>
+    <button id="go" type="button">Voar</button>
+    <button id="about-open" type="button" class="link">Créditos e dados</button>
+  </section>
+</main>
+
+<div id="controls" aria-label="Comandos de voo">
+  <canvas id="map" aria-label="Mapa"></canvas>
+  <div id="throttle" role="slider" aria-label="Manete de potência" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b></b><i></i><output>0</output><span>POT</span></div>
+  <div id="rudder" aria-label="Pedais"><span>LEME</span><i></i></div>
+  <div id="sys">
+    <div class="pair" id="flaps"><button type="button" data-act="flap-" aria-label="Recolher flape">−</button><p><span>FLAPE</span><b id="flap-v"></b></p><button type="button" data-act="flap+" aria-label="Estender flape">+</button></div>
+    <button type="button" data-act="gear" id="gear"><span>TREM</span><b></b></button>
+    <button type="button" data-act="brake" id="brake"><span>FREIO</span><b></b></button>
+    <div class="pair" id="trim"><button type="button" data-act="trim-" aria-label="Compensar nariz para baixo">▾</button><p><span>COMP</span><b id="trim-v"></b></p><button type="button" data-act="trim+" aria-label="Compensar nariz para cima">▴</button></div>
+  </div>
+  <div id="stick" aria-label="Manche"><i></i></div>
+  <div id="top"><button type="button" data-act="camera" id="cam-b"><span>CÂMERA</span><b id="cam-v"></b></button><button type="button" data-act="pause" aria-label="Pausar"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 3h3.5v14H5zM11.5 3H15v14h-3.5z" fill="currentColor"/></svg></button></div>
+</div>
+<p id="tip" role="status"></p>
+
+<div id="loading" class="sheet" hidden><div><h2 id="l-title"></h2><p id="l-tip"></p><div id="bar"><i></i></div></div></div>
+<div id="pause" class="sheet" hidden><div><h2>Pausado</h2><div id="p-opts"></div><div class="row"><button type="button" data-act="pause" class="main">Continuar</button><button type="button" data-act="restart">Recomeçar</button><button type="button" data-act="menu">Trocar avião ou lugar</button></div></div></div>
+<div id="end" class="sheet" hidden><div><h2 id="e-title"></h2><p id="e-text"></p><div class="row"><button type="button" data-act="restart" class="main">Tentar de novo</button><button type="button" data-act="menu">Trocar avião ou lugar</button></div></div></div>
+<dialog id="about"><h2>Créditos e dados</h2>
+<p>Imagens: contém dados modificados do Copernicus Sentinel, processados pelo projeto. Relevo: Copernicus DEM GLO-30, © DLR e.V. 2010–2014 e © Airbus Defence and Space GmbH 2014–2018, fornecido pela União Europeia e pela ESA. Prédios: Overture Maps Foundation e © colaboradores do OpenStreetMap (ODbL). Pistas: OurAirports.</p>
+<p>A física usa dados públicos de desempenho e foi comparada com o JSBSim. É um jogo: não serve para treinamento de voo. Projeto independente, sem vínculo com Cessna, Embraer, Saab ou a Força Aérea Brasileira.</p>
+<form method="dialog"><button>Fechar</button></form></dialog>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
