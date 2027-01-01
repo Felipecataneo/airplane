@@ -5,7 +5,7 @@ export interface Runway extends RunwayDef { len: number; dx: number; dz: number;
 interface LayerMeta { size: number; hn: number; scale: number; offset: number }
 /** pátios, táxis e ruas em volta dos aeroportos (tools/bake/ground.py) */
 export interface GroundPlan { windows: [number, number, number][]; taxi: number[][] }
-interface Meta { layers: { inner: LayerMeta; outer?: LayerMeta }; buildings?: number }
+export interface Meta { layers: { inner: LayerMeta; outer?: LayerMeta }; buildings?: number }
 export const RUNWAY_RAISE = 0.12;
 
 export async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
@@ -37,30 +37,18 @@ class Layer {
   }
 }
 
-export class SceneData {
-  readonly def: SceneDef; readonly meta: Meta; readonly inner: Layer; readonly outer: Layer | null; readonly runways: Runway[];
-  readonly tex: { inner: Texture; outer: Texture | null; water: Texture; waterOuter: Texture | null; ground: Texture }; readonly ground: GroundPlan;
-  readonly buildingsRaw: ArrayBuffer | null;
-  private readonly waterPx: Uint8ClampedArray; private readonly wn: number;
-  readonly color: Uint8ClampedArray; readonly colorN: number; readonly thumb: HTMLCanvasElement; readonly thumbOuter: HTMLCanvasElement | null;
+/** Relevo, água e pistas de um cenário, sem textura nenhuma: os testes voam aqui também. */
+export class Relief {
+  readonly def: SceneDef; readonly inner: Layer; readonly outer: Layer | null; readonly runways: Runway[];
   /** preenchido pelo módulo de prédios */
   obstacleAt: ((x: number, z: number) => number) | null = null;
+  /** água na imagem, 0 a 255, com u e v de 0 a 1 */
+  private readonly waterAt: (u: number, v: number) => number;
 
-  constructor(def: SceneDef, meta: Meta, inner: Float32Array, outer: Float32Array | null, img: { inner: ImageBitmap; outer: ImageBitmap | null; water: ImageBitmap; waterOuter: ImageBitmap | null; ground: ImageBitmap }, ground: GroundPlan, buildings: ArrayBuffer | null) {
-    this.ground = ground;
-    this.def = def; this.meta = meta; this.buildingsRaw = buildings;
+  constructor(def: SceneDef, meta: Meta, inner: Float32Array, outer: Float32Array | null, waterAt: (u: number, v: number) => number) {
+    this.def = def; this.waterAt = waterAt;
     this.inner = new Layer(inner, meta.layers.inner.hn, meta.layers.inner.size);
     this.outer = outer && meta.layers.outer ? new Layer(outer, meta.layers.outer.hn, meta.layers.outer.size) : null;
-    const mk = (b: ImageBitmap, srgb: boolean) => {
-      const t = new Texture(b as unknown as HTMLImageElement); t.flipY = false; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = srgb ? 8 : 2;
-      if (srgb) t.colorSpace = SRGBColorSpace; t.needsUpdate = true; return t;
-    };
-    this.tex = { inner: mk(img.inner, true), outer: img.outer && mk(img.outer, true), water: mk(img.water, false), waterOuter: img.waterOuter && mk(img.waterOuter, false), ground: mk(img.ground, false) }; this.tex.ground.anisotropy = 8;
-    const px = (b: ImageBitmap, n: number) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0, n, n); return { c, d: g.getImageData(0, 0, n, n).data }; };
-    // mapa clareado uma vez só (ctx.filter não existe no Safari)
-    const bright = (c: HTMLCanvasElement) => { const g = c.getContext('2d')!, d = g.getImageData(0, 0, c.width, c.height), k = def.sea ? 1.6 : 0.95; for (let i = 0; i < d.data.length; i += 4) { d.data[i] *= k; d.data[i + 1] *= k; d.data[i + 2] *= k; } const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d')!.putImageData(d, 0, 0); return o; };
-    this.wn = 1024; this.waterPx = px(img.water, this.wn).d;
-    const col = px(img.inner, 1024); this.color = col.d; this.colorN = 1024; this.thumb = bright(col.c); this.thumbOuter = img.outer && bright(px(img.outer, 512).c);
 
     // mar plano em 0
     const n = this.inner.n, h = this.inner.h;
@@ -90,8 +78,6 @@ export class SceneData {
     }
   }
 
-  private waterAt(u: number, v: number) { const n = this.wn, i = Math.min(n - 1, Math.max(0, (u * n) | 0)), j = Math.min(n - 1, Math.max(0, (v * n) | 0)); return this.waterPx[(j * n + i) * 4]; }
-
   runwayAt(x: number, z: number, margin = 0): Runway | null {
     for (const r of this.runways) { const px = x - r.a[0], pz = z - r.a[1], t = px * r.dx + pz * r.dz; if (t > -margin && t < r.len + margin && Math.abs(px * -r.dz + pz * r.dx) < r.width / 2 + margin) return r; }
     return null;
@@ -114,6 +100,30 @@ export class SceneData {
     return this.waterAt(x / s + 0.5, z / s + 0.5) > 150 && !this.runwayAt(x, z, 25);
   };
   obstacle = (x: number, z: number): number => (this.obstacleAt ? this.obstacleAt(x, z) : -Infinity);
+}
+
+function pixels(b: ImageBitmap, n: number) { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0, n, n); return { c, d: g.getImageData(0, 0, n, n).data }; }
+
+export class SceneData extends Relief {
+  readonly meta: Meta;
+  readonly tex: { inner: Texture; outer: Texture | null; water: Texture; waterOuter: Texture | null; ground: Texture }; readonly ground: GroundPlan;
+  readonly buildingsRaw: ArrayBuffer | null;
+  readonly color: Uint8ClampedArray; readonly colorN: number; readonly thumb: HTMLCanvasElement; readonly thumbOuter: HTMLCanvasElement | null;
+
+  constructor(def: SceneDef, meta: Meta, inner: Float32Array, outer: Float32Array | null, img: { inner: ImageBitmap; outer: ImageBitmap | null; water: ImageBitmap; waterOuter: ImageBitmap | null; ground: ImageBitmap }, ground: GroundPlan, buildings: ArrayBuffer | null) {
+    const wn = 1024, water = pixels(img.water, wn).d;
+    super(def, meta, inner, outer, (u, v) => water[(Math.min(wn - 1, Math.max(0, (v * wn) | 0)) * wn + Math.min(wn - 1, Math.max(0, (u * wn) | 0))) * 4]);
+    this.ground = ground; this.meta = meta; this.buildingsRaw = buildings;
+    const mk = (b: ImageBitmap, srgb: boolean) => {
+      const t = new Texture(b as unknown as HTMLImageElement); t.flipY = false; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = srgb ? 8 : 2;
+      if (srgb) t.colorSpace = SRGBColorSpace; t.needsUpdate = true; return t;
+    };
+    this.tex = { inner: mk(img.inner, true), outer: img.outer && mk(img.outer, true), water: mk(img.water, false), waterOuter: img.waterOuter && mk(img.waterOuter, false), ground: mk(img.ground, false) }; this.tex.ground.anisotropy = 8;
+    // mapa clareado uma vez só (ctx.filter não existe no Safari)
+    const bright = (c: HTMLCanvasElement) => { const g = c.getContext('2d')!, d = g.getImageData(0, 0, c.width, c.height), k = def.sea ? 1.6 : 0.95; for (let i = 0; i < d.data.length; i += 4) { d.data[i] *= k; d.data[i + 1] *= k; d.data[i + 2] *= k; } const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d')!.putImageData(d, 0, 0); return o; };
+    const col = pixels(img.inner, 1024); this.color = col.d; this.colorN = 1024; this.thumb = bright(col.c); this.thumbOuter = img.outer && bright(pixels(img.outer, 512).c);
+
+  }
   /** Cor média (0..255) da imagem no ponto. */
   colorAt(x: number, z: number): [number, number, number] {
     const n = this.colorN, s = this.inner.size, i = Math.min(n - 1, Math.max(0, ((x / s + 0.5) * n) | 0)), j = Math.min(n - 1, Math.max(0, ((z / s + 0.5) * n) | 0)), k = (j * n + i) * 4;
@@ -123,7 +133,7 @@ export class SceneData {
   dispose() { Object.values(this.tex).forEach(t => { if (t) { (t.image as ImageBitmap).close?.(); t.dispose(); } }); }
 }
 
-function decode(buf: ArrayBuffer, m: LayerMeta): Float32Array {
+export function decode(buf: ArrayBuffer, m: LayerMeta): Float32Array {
   const n = m.hn, c = n * n, b = new Uint8Array(buf), out = new Float32Array(c);
   for (let y = 0, i = 0; y < n; y++) { let v = 0; for (let x = 0; x < n; x++, i++) { v = (v + (b[i] | (b[i + c] << 8))) & 0xffff; out[i] = v * m.scale + m.offset; } }
   return out;

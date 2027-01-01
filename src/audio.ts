@@ -28,14 +28,14 @@ export class Sound {
 
   update(f: Flight, inside: boolean, paused: boolean) {
     const c = this.ctx; if (!c || !this.osc.length) return; const t = c.currentTime, S = (p: AudioParam, v: number, k = 0.06) => p.setTargetAtTime(v, t, k), N = this.n;
-    S(this.out.gain, this.muted || paused ? 0 : 0.8, 0.08); S(this.cab.frequency, inside ? 1500 : 17000, 0.2); const q = Math.min(1.6, (f.tas / 130) ** 2), n = f.n1, dead = f.crashed ? 0 : 1;
+    S(this.out.gain, this.muted || paused ? 0 : 0.8, 0.08); S(this.cab.frequency, inside ? 1500 : 17000, 0.2); const q = Math.min(1.6, (f.tas / 130) ** 2), n = f.n1, dead = f.crashed ? 0 : 1, run = f.engineOut ? 0 : dead;
     S(N.wind.g.gain, (0.02 + q * 0.5) * (inside ? 0.8 : 0.55) * dead); S(N.wind.f!.frequency, 260 + f.tas * 6); S(N.tire.g.gain, f.onGround ? Math.min(0.5, f.tas / 90) * dead : 0);
     if (this.kind === 'prop') {
-      const bp = (f.propRpm / 60) * this.blades, fire = this.blades === 2 ? f.propRpm / 60 : bp / 2; S(this.osc[0].frequency, bp); S(this.osc[1].frequency, fire); S(this.osc[2].frequency, bp * 2.01 + 1); S(N.eng.f!.frequency, 260 + n * 900); S(N.eng.g.gain, (0.1 + 0.22 * n) * dead);
-      S(N.rumble.g.gain, (0.12 + 0.35 * n) * dead); S(N.jet.g.gain, this.blades === 5 ? 0.05 + n * 0.05 : 0); S(N.jet.f!.frequency, 2600); S(this.whine.frequency, 2100 + n * 900); S(N.whine.g.gain, this.blades === 5 ? 0.008 * dead : 0);
+      const bp = (f.propRpm / 60) * this.blades, fire = this.blades === 2 ? f.propRpm / 60 : bp / 2; S(this.osc[0].frequency, bp); S(this.osc[1].frequency, fire); S(this.osc[2].frequency, bp * 2.01 + 1); S(N.eng.f!.frequency, 260 + n * 900); S(N.eng.g.gain, (0.1 + 0.22 * n) * run);
+      S(N.rumble.g.gain, (0.12 + 0.35 * n) * run); S(N.jet.g.gain, this.blades === 5 ? (0.05 + n * 0.05) * run : 0); S(N.jet.f!.frequency, 2600); S(this.whine.frequency, 2100 + n * 900); S(N.whine.g.gain, this.blades === 5 ? 0.008 * run : 0);
     } else {
-      const ab = Math.max(0, (n - 0.9) / 0.1), big = this.kind === 'turbofan'; for (const o of this.osc) S(o.frequency, 40); S(N.eng.g.gain, 0); S(N.rumble.g.gain, (0.18 + n * 0.75 + ab * 1.3) * dead); S(N.rumble.f!.frequency, 130 + n * 260 + ab * 300);
-      S(N.jet.g.gain, (0.05 + n * (big ? 0.24 : 0.42) + ab * 0.3) * dead); S(N.jet.f!.frequency, (big ? 420 : 620) + n * 900); S(this.whine.frequency, (big ? 700 : 1500) + n * (big ? 1700 : 3200)); S(N.whine.g.gain, (big ? 0.03 : 0.018) * (0.5 + n * 0.5) * (1 - ab * 0.6) * dead);
+      const ab = Math.max(0, (n - 0.9) / 0.1), big = this.kind === 'turbofan'; for (const o of this.osc) S(o.frequency, 40); S(N.eng.g.gain, 0); S(N.rumble.g.gain, (0.18 + n * 0.75 + ab * 1.3) * run); S(N.rumble.f!.frequency, 130 + n * 260 + ab * 300);
+      S(N.jet.g.gain, (0.05 + n * (big ? 0.24 : 0.42) + ab * 0.3) * run); S(N.jet.f!.frequency, (big ? 420 : 620) + n * 900); S(this.whine.frequency, (big ? 700 : 1500) + n * (big ? 1700 : 3200)); S(N.whine.g.gain, (big ? 0.03 : 0.018) * (0.5 + n * 0.5) * (1 - ab * 0.6) * run);
     }
     const mv = Math.abs(f.flap - f.flapIndex) > 0.02 || (f.gear > 0.01 && f.gear < 0.99); S(N.motor.g.gain, mv ? 0.5 : 0, 0.1);
     const st = f.stallWarning && !f.crashed; S(this.horn.frequency, 620); S(N.horn.g.gain, st ? 0.05 * (Math.sin(t * 40) > -0.3 ? 1 : 0) : 0, 0.01);

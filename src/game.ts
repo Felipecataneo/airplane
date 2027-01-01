@@ -1,7 +1,8 @@
 import { ACESFilmicToneMapping, type BufferGeometry, DirectionalLight, EqualStencilFunc, Group, HemisphereLight, IncrementStencilOp, type Material, Matrix4, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Quaternion, Scene, type Texture, Vector3, WebGLRenderer, MeshStandardMaterial, TorusGeometry, type WebGLRenderTarget } from 'three';
 import { Flight } from './sim/flight.ts';
 import { SPECS, type AircraftId } from './sim/specs.ts';
-import type { Gate, Strip } from './lessons.ts';
+import type { Gate } from './lessons.ts';
+import { placeStart, type StartPlan, type Strip, stripOf, WX } from './start.ts';
 import { buildAircraft, type AircraftModel } from './aircraft/models.ts';
 import { atmo, setTime, type TimeId, withAtmosphere } from './world/atmosphere.ts';
 import { Buildings } from './world/buildings.ts';
@@ -13,11 +14,8 @@ import { Clouds, envScene, skyDome } from './world/sky.ts';
 import { Terrain } from './world/terrain.ts';
 import { Traffic } from './world/traffic.ts';
 
-export type WeatherId = 'limpo' | 'nuvens' | 'vento';
-export type StartId = 'pista' | 'final' | 'ar';
-export interface Setup { aircraft: AircraftId; scene: SceneId; airport: number; time: TimeId; weather: WeatherId; start: StartId; assist: boolean; traffic: boolean; alt?: number }
+export interface Setup extends StartPlan { scene: SceneId; time: TimeId; traffic: boolean }
 export const CAMS = ['externa', 'cabine', 'asa', 'torre'] as const;
-const WX: Record<WeatherId, { cover: number; base: number; wind: number; turb: number }> = { limpo: { cover: 0.12, base: 2100, wind: 0, turb: 0 }, nuvens: { cover: 1, base: 1500, wind: 3.5, turb: 0.28 }, vento: { cover: 1.7, base: 1250, wind: 10.5, turb: 1.1 } };
 const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt);
 
 export class Game {
@@ -88,17 +86,7 @@ export class Game {
   }
 
   reset() {
-    const s = this.setup!, d = this.data!, w = WX[s.weather], f = (this.flight = new Flight(SPECS[s.aircraft], d)), ap = d.def.airports[s.airport] ?? d.def.airports[0], r = d.runways[ap.runway], e = s.start === 'final' ? ap.land ?? ap.end : ap.end;
-    const hdg = Math.atan2(r.dx, -r.dz) + (e ? Math.PI : 0), dx = Math.sin(hdg), dz = -Math.cos(hdg), thr = e ? r.b : r.a, wa = hdg + 0.6; f.assist = s.assist;
-    // vento sopra de quase frente para a pista em uso
-    f.weather.wind.set(-Math.sin(wa) * w.wind, 0, Math.cos(wa) * w.wind); f.weather.turbulence = w.turb;
-    if (s.start === 'pista') { f.setFlaps(1); f.flap = 1; const t = Math.min(30 + f.s.length * 0.6, 60); f.placeOnGround(thr[0] + dx * t, thr[1] + dz * t, hdg); }
-    else if (s.start === 'final') {
-      const el = e ? r.hb : r.ha; f.setFlaps(f.s.flaps.length - 1); let D = s.aircraft === 'c172' ? 2600 : s.aircraft === 'a29' ? 3600 : 5200; const g = 3.1 * Math.PI / 180, aim = 300;
-      // relevo à frente da cabeceira: encurta a final até haver folga
-      const clear = (q: number) => { for (let k = 300; k <= q; k += 100) if (el + (k + aim) * Math.tan(g) - d.terrain(thr[0] - dx * k, thr[1] - dz * k) < 45 * Math.min(1, k / 900)) return false; return true; }; while (D > 1500 && !clear(D)) D -= 200;
-      f.pos.set(thr[0] - dx * D, el + (D + aim) * Math.tan(g) + 3, thr[1] - dz * D); f.trimAt(f.s.vref * 1.06 + w.wind * 0.4, hdg, -g); }
-    else { const q = d.def.free, fast = SPECS[s.aircraft].cruise > 130; f.gearDown = f.s.gearFixed; f.pos.set(q.x, Math.max(s.alt ?? (fast ? q.altHigh : q.alt), d.terrain(q.x, q.z) + 250), q.z); f.trimAt(f.s.cruise, q.hdg, 0); }
+    const s = this.setup!, d = this.data!, f = (this.flight = new Flight(SPECS[s.aircraft], d)); placeStart(f, s, d);
     this.traffic?.clear(f.pos); this.fly.set(1e9, 0, 0); this.wasIn = null; this.cq.copy(f.viewQ); this.shake = 0; this.trees?.update(this.camera);
   }
 
@@ -111,10 +99,7 @@ export class Game {
   }
 
   /** Cabeceira de partida/pouso escolhida, no sentido da pista. */
-  strip(): Strip {
-    const d = this.data!, ap = d.def.airports[this.setup!.airport] ?? d.def.airports[0], r = d.runways[ap.runway], e = ap.end, t = e ? r.b : r.a, k = e ? -1 : 1;
-    return { x: t[0], z: t[1], dx: r.dx * k, dz: r.dz * k, el: e ? r.hb : r.ha, len: r.len };
-  }
+  strip(): Strip { return stripOf(this.setup!, this.data!); }
   setGates(gates: Gate[]) {
     for (const m of this.rings.children) (m as Mesh).geometry.dispose(); this.rings.clear(); this.scene.add(this.rings);
     for (const g of gates) { const m = new Mesh(new TorusGeometry(g.r, g.r * 0.05, 8, 48), this.ringMat); m.position.set(g.x, g.y, g.z); m.rotation.y = Math.atan2(g.dx, g.dz); this.rings.add(m); }

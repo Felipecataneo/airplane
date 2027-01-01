@@ -41,7 +41,7 @@ export class Flight {
   assist = true;
 
   // estado dos sistemas
-  n1 = 0; flapIndex = 0; flap = 0; gearDown = true; gear = 1; airbrake = 0; parked = false;
+  n1 = 0; flapIndex = 0; flap = 0; gearDown = true; gear = 1; airbrake = 0; parked = false; /** motor parado de vez */ engineOut = false;
   elevator = 0; aileron = 0; rudder = 0;
   /** momento de arfagem do trem de pouso (filtrado): a lei de comando o compensa ao rodar na decolagem */
   private gearMoment = 0;
@@ -185,7 +185,7 @@ export class Flight {
     // --- sistemas ---
     const thr = clamp(c.throttle, 0, 1);
     if (this.parked && thr > 0.12) this.parked = false;
-    this.n1 += (thr - this.n1) * (1 - Math.exp(-dt / (s.engine.spool * (s.engine.kind === 'turbofan' ? 1 + 1.2 * (1 - this.n1) : 1))));
+    const fuel = this.engineOut ? 0 : thr; this.n1 += (fuel - this.n1) * (1 - Math.exp(-dt / (s.engine.spool * (s.engine.kind === 'turbofan' ? 1 + 1.2 * (1 - this.n1) : 1))));
     this.flap += clamp(this.flapIndex - this.flap, -dt * 0.35, dt * 0.35);
     this.gear += clamp((this.gearDown ? 1 : 0) - this.gear, -dt / 5, dt / 5);
     const wantBrake = c.brake && s.brakeCD > 0 ? 1 : 0;
@@ -217,7 +217,8 @@ export class Flight {
     const ca = Math.cos(this.alpha), sa = Math.sin(this.alpha);
     const fx = qS * (-CD * ca + CL * sa), fz = qS * (-CD * sa - CL * ca), fy = qS * CY;
     this.thrust = this.thrustAt(this.n1, V, rho, this.mach);
-    if (s.engine.kind === 'turbofan' && this.onGround && c.brake && thr < 0.05 && V > 25) this.thrust = -0.28 * s.engine.thrust; // reverso
+    if (this.engineOut) this.thrust = -(s.engine.kind === 'prop' ? 0.02 : 0.006) * qS; // hélice parada ou girando com o vento só freia
+    else if (s.engine.kind === 'turbofan' && this.onGround && c.brake && thr < 0.05 && V > 25) this.thrust = -0.28 * s.engine.thrust; // reverso
     this.F.set(fy, -fz, -(fx + this.thrust));
 
     // --- momentos sem comando ---
@@ -339,7 +340,7 @@ export class Flight {
     this.om.set(this.qr, -this.r, -this.p);
     const an = this.om.length() * dt;
     if (an > 1e-9) this.q.multiply(new Quaternion().setFromAxisAngle(this.om.normalize(), an)).normalize();
-    this.propRpm += ((0.3 + 0.7 * this.n1) * s.engine.rpm - this.propRpm) * dt * 2;
+    this.propRpm += ((this.engineOut ? Math.min(0.35, V / 180) : 0.3 + 0.7 * this.n1) * s.engine.rpm - this.propRpm) * dt * 2;
   }
 
   /** Fly-by-wire / assistência: converte manche em taxas desejadas, com proteção de envelope. */
@@ -386,7 +387,8 @@ export class Flight {
     // guinada coordenada (derrapagem zero), pedal comanda derrapagem
     let hold = 0;
     if (this.onGround && Math.abs(yaw) < 0.03) {
-      if (this.hdgHold === null) this.hdgHold = this.heading;
+      // em velocidade, segue o rumo em que as rodas correm: depois de um pouso com vento de través o nariz vem torto
+      if (this.hdgHold === null) this.hdgHold = this.vel.length() > 8 ? Math.atan2(this.vel.x, -this.vel.z) : this.heading;
       hold = Math.atan2(Math.sin(this.hdgHold - this.heading), Math.cos(this.hdgHold - this.heading));
     } else this.hdgHold = null;
     const r = this.onGround ? yaw * 0.25 + hold * 1.5 : (G / V) * Math.sin(bank) * ct + 1.6 * (this.beta + yaw * 0.14);

@@ -1,11 +1,10 @@
 import type { Flight } from './sim/flight.ts';
+import type { Strip } from './start.ts';
 
 // Escola de voo: o avião voa como sempre; o instrutor só lê os instrumentos e diz o que fazer ou corrigir.
 const KT = 1.94384, FT = 3.28084, DEG = 180 / Math.PI, GLIDE = Math.tan(3.1 * Math.PI / 180), AIM = 300;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Cabeceira em uso, no sentido do pouso. */
-export interface Strip { x: number; z: number; dx: number; dz: number; el: number; len: number }
 export interface Gate { x: number; y: number; z: number; dx: number; dz: number; r: number }
 export interface Words { pull: string; push: string; left: string; right: string; release: string }
 export interface Hint { el: 'throttle' | 'stick' | 'flaps' | 'brake'; dir?: 'up' | 'down' | 'left' | 'right' }
@@ -186,6 +185,7 @@ export class LessonRun {
 /** O que provavelmente causou o acidente, e o que fazer diferente. */
 export function advice(f: Flight): string {
   const slow = f.ias < f.vs1 * 1.12, why = f.crashed ?? '';
+  if (f.engineOut && !why.startsWith('Trem')) return slow ? 'Sem motor, a velocidade vem do nariz: mantenha 65 kt mesmo que o chão pareça longe demais.' : 'Sem motor, cada curva custa altura: vire cedo para a pista e deixe o flape para o fim.';
   if (why.startsWith('Colisão')) return 'O aviso TRÁFEGO aparece uns 25 segundos antes: olhe o losango na tela e mude de altitude.';
   if (slow) return 'Faltou velocidade: devagar demais, a asa perde sustentação. Baixe o nariz e dê potência antes de tentar subir.';
   if (Math.abs(f.bank) * DEG > 55) return 'Estava muito inclinado. Nivele as asas primeiro, só depois puxe.';

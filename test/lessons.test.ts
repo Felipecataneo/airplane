@@ -3,10 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Flight } from '../src/sim/flight.ts';
 import { SPECS } from '../src/sim/specs.ts';
-import { advice, LESSONS, LessonRun, words, type Strip } from '../src/lessons.ts';
+import { advice, LESSONS, LessonRun, words } from '../src/lessons.ts';
+import type { Strip } from '../src/start.ts';
 
 const KT = 1.94384, cl = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const strip: Strip = { x: 0, z: 0, dx: 0, dz: -1, el: 55, len: 1820 }, world = { height: () => 55, isWater: () => false, obstacle: () => -Infinity };
+const strip: Strip = { x: 0, z: 0, dx: 0, dz: -1, el: 55, len: 1820, width: 45 }, world = { height: () => 55, isWater: () => false, obstacle: () => -Infinity };
 
 function setup(id: string) {
   const def = LESSONS.find(l => l.id === id)!, f = new Flight(SPECS.c172, world);

@@ -26,7 +26,7 @@
     <p id="s-blurb"></p>
     <p id="warn" role="status" hidden></p>
     <div id="opts"></div>
-    <div id="foot"><button id="school-open" type="button">Aprender</button><button id="go" type="button">Voar</button></div>
+    <div id="foot"><button id="school-open" type="button">Aprender</button><button id="mission-open" type="button">Missões</button><button id="go" type="button">Voar</button></div>
     <div id="links"><button id="app-open" type="button" class="link">Instalar e usar sem internet</button><button id="about-open" type="button" class="link">Créditos e dados</button></div>
   </section>
 </main>
@@ -49,8 +49,10 @@
 
 <div id="loading" class="sheet" hidden><div><h2 id="l-title"></h2><p id="l-tip"></p><div id="bar"><i></i></div></div></div>
 <div id="pause" class="sheet" hidden><div><h2>Pausado</h2><div id="p-opts"></div><div class="row"><button type="button" data-act="pause" class="main">Continuar</button><button type="button" data-act="restart">Recomeçar</button><button type="button" data-act="menu">Trocar avião ou lugar</button></div></div></div>
-<div id="end" class="sheet" hidden><div><h2 id="e-title"></h2><p id="e-text"></p><div class="row"><button type="button" data-act="next" id="e-next" class="main">Próxima aula</button><button type="button" data-act="restart" id="e-again" class="main">Tentar de novo</button><button type="button" data-act="menu">Trocar avião ou lugar</button></div></div></div>
+<div id="end" class="sheet" hidden><div><h2 id="e-title"></h2><p id="e-score" hidden></p><p id="e-text"></p><dl id="e-lines" hidden></dl><div class="row"><button type="button" data-act="next" id="e-next" class="main">Próxima aula</button><button type="button" data-act="restart" id="e-again" class="main">Tentar de novo</button><button type="button" id="e-share" hidden>Desafiar alguém</button><button type="button" data-act="menu">Trocar avião ou lugar</button></div></div></div>
 <dialog id="school"><h2>Escola de voo</h2><p>Cessna 172 em Fernando de Noronha, tempo limpo. O instrutor lê seus instrumentos e diz o que corrigir; quem voa é você.</p><ol id="lessons"></ol><form method="dialog"><button>Fechar</button></form></dialog>
+<dialog id="missions"><h2>Missões</h2><p>Cada uma vale até 1.000 pontos. Três estrelas a partir de 900.</p><ol id="m-list"></ol><form method="dialog"><button>Fechar</button></form></dialog>
+<dialog id="dare"><h2 id="d-title"></h2><p id="d-text"></p><form method="dialog"><button id="d-go" class="main">Aceitar</button><button>Agora não</button></form></dialog>
 <dialog id="app"><h2>Instalar e usar sem internet</h2>
 <div id="app-install"><p id="app-how"></p><button id="app-go" type="button" class="main">Instalar</button></div>
 <div id="app-off"><p>Um cenário fica guardado no aparelho depois do primeiro voo. Para viajar, baixe antes os que quiser.</p>

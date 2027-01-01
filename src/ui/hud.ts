@@ -102,7 +102,7 @@ export class Hud {
 
   private alerts(f: Flight, x: number, y: number, ias: number, vmo: number, traffic: boolean) {
     const a: [string, string][] = [], s = f.s;
-    if (f.stallWarning) a.push(['ESTOL', C.red]);
+    if (f.stallWarning) a.push(['ESTOL', C.red]); if (f.engineOut) a.push(['PANE DE MOTOR', C.red]);
     if (ias > vmo) a.push([f.flapIndex && f.s.flaps[f.flapIndex].vmax * KT < ias ? 'FLAPE: VELOCIDADE' : 'SOBREVELOCIDADE', C.red]);
     const t = -f.vel.y > 2 ? f.agl / -f.vel.y : 99; if (!f.onGround && t < 9 && -f.vel.y > 9) a.push(['SUBA', C.red]);
     if (traffic) a.push(['TRÁFEGO', C.amber]);
