@@ -1,4 +1,4 @@
-import { AdditiveBlending, BoxGeometry, type BufferGeometry, ConeGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, type Sprite, Vector2 } from 'three';
+import { AdditiveBlending, BoxGeometry, type BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, type Sprite, SRGBColorSpace, Vector2 } from 'three';
 import type { Flight } from '../sim/flight.ts';
 import type { AircraftId } from '../sim/specs.ts';
 import { beacon, foil, glass, Hinged, leg, type Leg, loft, mesh, metal, mid, mirror, paint, pilot, propeller, rod, rubber, seat, type Sec, Skin, turbofan } from './kit.ts';
@@ -132,6 +132,54 @@ function gripen(): AircraftModel {
   return { root, eye: [0, 0.82, -4.75], size: 15.2, tips, update: base };
 }
 
+/** F-22: medidas tiradas de vistas públicas (18,92 × 13,56 m). z = distância do nariz − 10,2 m. */
+function f22(): AircraftModel {
+  const root = new Group(), z0 = -10.2, z1 = 6.7, sk = new Skin(z0, z1, 2048, 1024, '#7d858c'), g = sk.c;
+  // duas tonalidades de cinza com bordas suaves, bordos e emendas mais claros
+  const patch = (z: number, a: number, rz: number, ra: number) => { for (const s of [1, -1] as const) for (let k = 5; k >= 0; k--) { g.fillStyle = 'rgba(92,100,108,.13)'; g.beginPath(); for (let i = 0; i <= 28; i++) { const u = i / 28 * 6.2832, q = (1 + k * 0.05) * (1 + 0.2 * Math.sin(u * 2 + z) + 0.1 * Math.sin(u * 5 + a)); g.lineTo(sk.X(z + Math.cos(u) * rz * q), sk.Y(a + Math.sin(u) * ra * q, s)); } g.fill(); } };
+  patch(-5.6, 62, 1.5, 22); patch(-1.2, 30, 1.9, 26); patch(3.6, 36, 1.8, 26); patch(-8.2, 30, 0.7, 30);
+  sk.band(z0, z1, () => 112, () => 180, '#939ba1'); sk.poly([[-10.2, 0], [-10.2, 180], [-9.15, 180], [-8.75, 90], [-9.15, 0]], '#8d9499');
+  const seam = 'rgba(38,44,50,.42)'; for (const z of [-7.9, -2.9, 0.9, 4.1]) sk.line([[z, 8], [z + 0.25, 40], [z, 75]], seam); sk.line([[-2.6, 24], [5.6, 24]], seam);
+  sk.line([[-2.4, 140], [-2.15, 158], [-2.4, 176], [1.3, 176], [1.05, 158], [1.3, 140], [-2.4, 140]], seam, 1.8); // baias de armamento
+  const body = sk.material(1.15), top = paint(0x757d84, { rough: 0.42, metal: 0.25 }), low = paint(0x8a9298, { rough: 0.45, metal: 0.2 }), dark = paint(0x16181a, { rough: 0.7 }), al = metal(0xb5b9bc, 0.35), white = paint(0xe6e8e8);
+  // fuselagem: seção em losango no nariz (n < 2 cria a quina lateral), caixa achatada no centro
+  mesh(loft([{ z: z0, y: -0.14, w: 0.02, h: 0.02 }, { z: -9.5, y: -0.1, w: 0.32, h: 0.2, hb: 0.2, n: 1.5 }, { z: -8.4, y: -0.03, w: 0.66, h: 0.42, hb: 0.38, n: 1.45 }, { z: -7.1, y: 0.02, w: 0.92, h: 0.6, hb: 0.55, n: 1.45 }, { z: -5.6, y: 0.04, w: 1.06, h: 0.74, hb: 0.72, n: 1.5 }, { z: -4.2, y: 0.02, w: 1.15, h: 0.86, hb: 0.86, n: 1.7 }, { z: -2.8, y: 0, w: 1.62, h: 0.92, hb: 0.9, n: 2.3 }, { z: -1, y: 0, w: 2.02, h: 0.88, hb: 0.9, n: 3 }, { z: 1.6, y: 0, w: 2.12, h: 0.8, hb: 0.84, n: 3.4 }, { z: 4, y: 0.02, w: 2.0, h: 0.66, hb: 0.68, n: 3.8 }, { z: 5.6, y: 0.03, w: 1.72, h: 0.5, hb: 0.52, n: 4.5 }, { z: z1, y: 0.03, w: 1.5, h: 0.4, hb: 0.42, n: 5 }], 48, 5), body, root);
+  const wing: Sec[] = [{ p: [1.85, 0.08, -2.35], c: 7.75, t: 0.05 }, { p: [6.55, 0.02, 1.9], c: 2.05, t: 0.04 }, { p: [6.78, 0.02, 2.55], c: 1.1, t: 0.035 }];
+  const ws = surfaces(root, top, wing, [{ seg: 0, from: 0.06, to: 0.5, hx: 0.8, kind: 'flap' }, { seg: 0, from: 0.53, to: 0.94, hx: 0.76, kind: 'ail' }]);
+  const stab: [Sec, Sec] = [{ p: [1.95, 0.02, 4.75], c: 3.9, t: 0.045 }, { p: [4.42, 0, 6.85], c: 1.15, t: 0.035 }], HZ = 6.6;
+  const stabs: Group[] = [], fins: Hinged[] = [], flames: Mesh[] = [], lids: { m: Group; up: number }[] = [];
+  for (const s of [1, -1]) {
+    // tomada de ar em paralelogramo, com o lábio enflechado
+    const duct = loft([{ z: -4.7, y: -0.1, w: 0.4, h: 0.5, hb: 0.56, n: 7 }, { z: -3.9, y: -0.08, w: 0.46, h: 0.58, hb: 0.64, n: 7 }, { z: -2.4, y: -0.04, w: 0.55, h: 0.72, hb: 0.76, n: 5 }, { z: -0.6, y: 0, w: 0.5, h: 0.74, hb: 0.8, n: 4 }, { z: 0.8, y: 0, w: 0.3, h: 0.6, hb: 0.7, n: 4 }], 28, 4, false);
+    const lip = (q: BufferGeometry) => { const P = q.getAttribute('position'); for (let i = 0; i < P.count; i++) { const f = Math.max(0, Math.min(1, (-2.4 - P.getZ(i)) / 2.3)); P.setZ(i, P.getZ(i) + f * (s * P.getX(i) * 0.9 - P.getY(i) * 0.55)); } q.computeVertexNormals(); return q; };
+    mesh(lip(duct), low, root, s * 1.5, 0, 0); mesh(lip(new BoxGeometry(0.76, 1.0, 0.04)).translate(0, -0.13, 0), paint(0x050607, { rough: 1 }), root, s * 1.5, 0, 0).position.z = -4.35;
+    // extensão da raiz da asa, do lábio até o bordo de ataque
+    mesh(foil([{ p: [s * 1.2, 0.2, -4.6], c: 7, t: 0.03 }, { p: [s * 1.98, 0.13, -2.9], c: 5.4, t: 0.045 }], 0, 1, false, 0), top, root);
+    mesh(loft([{ z: 0.6, y: 0, w: 0.1, h: 0.2 }, { z: 2, y: 0.02, w: 0.3, h: 0.34 }, { z: 5, y: 0.03, w: 0.32, h: 0.31 }, { z: 6.6, y: 0.03, w: 0.24, h: 0.2 }, { z: 8.1, y: 0.02, w: 0.04, h: 0.05 }], 20, 4), low, root, s * 1.72, 0, 0); // viga que sustenta a deriva e o profundor
+    const S = s > 0 ? stab : (mirror(stab) as [Sec, Sec]), sg = new Group(); sg.position.set(0, 0.02, HZ); mesh(foil(S, 0, 1, false, 0).translate(0, -0.02, -HZ), top, sg); root.add(sg); stabs.push(sg);
+    const fg = new Group(); fg.position.set(s * 1.75, 0.3, 0); fg.rotation.z = -s * 28 * D; root.add(fg); fins.push(fin(fg, top, [{ p: [0, -0.1, 2.15], c: 4.55, t: 0.05 }, { p: [0, 3.02, 3.75], c: 1.75, t: 0.045 }], 0.7, 0.08, 0.9));
+    // bocal retangular: lados fixos e duas pétalas móveis
+    const x = s * 0.76, nm = paint(0x6a6763, { rough: 0.5, metal: 0.45 }), wall = (w: number, len: number) => { const q = new BoxGeometry(w, 0.74, len).translate(0, 0, len / 2), P = q.getAttribute('position'); for (let i = 0; i < P.count; i++) if (P.getZ(i) > 0.1) P.setY(i, P.getY(i) * 0.34); q.computeVertexNormals(); return q; }; for (const e of [-0.66, 0.66]) mesh(wall(0.1, 1.2), nm, root, x + e, 0.03, 6.5); mesh(new BoxGeometry(1.25, 0.6, 0.04), paint(0x0b0a09, { rough: 1 }), root, x, 0.03, 6.62);
+    for (const up of [1, -1]) { const q = new Group(); q.position.set(x, 0.03 + up * 0.37, 6.55); const w = new BoxGeometry(1.24, 0.07, 1.25).translate(0, 0, 0.62), P = w.getAttribute('position'); for (let i = 0; i < P.count; i++) if (P.getZ(i) > 1) P.setZ(i, 1.55 - Math.abs(P.getX(i)) * 0.55); /* serrilhado */ w.computeVertexNormals(); mesh(w, nm, q); root.add(q); lids.push({ m: q, up }); }
+    for (const [r, l, c, o] of [[0.42, 5.2, 0x3f6bff, 0.26], [0.32, 3.8, 0xff8a3c, 0.45], [0.19, 2.4, 0xffe6b8, 0.8]]) { const q = new ConeGeometry(r, l, 18, 1, true); q.rotateX(Math.PI / 2); q.translate(0, 0, l / 2); q.scale(1.35, 0.62, 1); const m = new Mesh(q, new MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: AdditiveBlending, depthWrite: false, side: DoubleSide })); m.position.set(x, 0.03, 7.3); m.userData.noShadow = true; root.add(m); flames.push(m); }
+  }
+  // capota inteiriça dourada
+  mesh(loft([{ z: -8.05, y: 0.3, w: 0.04, h: 0.03 }, { z: -7.5, y: 0.36, w: 0.33, h: 0.3 }, { z: -6.7, y: 0.44, w: 0.46, h: 0.56 }, { z: -5.8, y: 0.52, w: 0.49, h: 0.66 }, { z: -4.8, y: 0.6, w: 0.44, h: 0.5 }, { z: -3.9, y: 0.7, w: 0.3, h: 0.22 }, { z: -3.3, y: 0.78, w: 0.06, h: 0.05 }], 28, 6, false), glass(0xb08a3e, 0.42), root).userData.outside = true;
+  mesh(new BoxGeometry(0.66, 0.1, 2.6), dark, root, 0, 0.46, -6.0); pilot(root, 0, 0.84, -6.05, 0x5f666c, 0.95); seat(root, 0.62, -5.7, 1.0); mesh(new BoxGeometry(0.4, 0.22, 0.2), dark, root, 0, 0.58, -6.9);
+  // marcas discretas, em cinza, na deriva
+  const mk = (txt: string) => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const q = c.getContext('2d')!; q.fillStyle = '#4b5359'; q.font = '700 92px "B612", sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(txt, 128, 68); const m = new CanvasTexture(c); m.colorSpace = SRGBColorSpace; return new MeshBasicMaterial({ map: m, transparent: true, depthWrite: false, opacity: 0.85 }); }, tag = mk('F-22');
+  for (const s of [1, -1]) { const fg = new Group(); fg.position.set(s * 1.75, 0.3, 0); fg.rotation.z = -s * 28 * D; root.add(fg); const m = new Mesh(new PlaneGeometry(1.15, 0.58), tag); m.position.set(s * 0.125, 1.25, 4.15); m.rotation.y = s * Math.PI / 2; m.userData.noShadow = true; fg.add(m); }
+  const tire = rubber(), legs = [leg(root, [0, -2.05, -4.95], [0, -0.5, -4.95], 0.29, 0.2, 1, 'x', -98 * D, white, tire, al), leg(root, [-1.62, -2.05, 1.05], [-1.2, -0.6, 1.05], 0.47, 0.29, 1, 'z', 88 * D, white, tire, al), leg(root, [1.62, -2.05, 1.05], [1.2, -0.6, 1.05], 0.47, 0.29, 1, 'z', -88 * D, white, tire, al)];
+  const tips: [number, number, number][] = [[-6.72, 0.04, 3.3], [6.72, 0.04, 3.3]], lt = lights(root, tips, [0, 0.5, 6.6], 0.4); let pz = 0;
+  const base = anim(ws, [], fins[0], legs, [22 * D, 0, 25 * D, 25 * D], (f, dt) => {
+    const k = Math.min(1, dt * 12); fins[1].set(f.rudder * 25 * D + (f.airbrake > 0.1 ? -0.4 * f.airbrake : 0)); if (f.airbrake > 0.1) fins[0].set(f.rudder * 25 * D + 0.4 * f.airbrake); // lemes abrem como freio
+    stabs.forEach((m, i) => { const a = -f.elevator * 22 * D + (i ? 1 : -1) * f.aileron * 8 * D; m.rotation.x += (a - m.rotation.x) * k; });
+    pz += (-f.elevator * 20 * D * (f.onGround ? 0.3 : 1) - pz) * k; const ab = Math.max(0, (f.n1 - 0.9) / 0.1), shut = 0.2 - 0.12 * ab; for (const l of lids) l.m.rotation.x = pz + l.up * shut;
+    flames.forEach((m, i) => { m.visible = ab > 0.01; m.rotation.x = pz; m.scale.set(1, 1, ab * (0.92 + 0.12 * Math.sin(f.time * (71 + (i % 3) * 23) + i))); }); lt(f.time);
+  });
+  return { root, eye: [0, 1.0, -6.35], size: 18.9, tips, update: base };
+}
+
 type Surf = { kind: string; l: Hinged; r: Hinged }[];
 /** Deflexões ligadas ao estado da física. lim: aileron, profundor, leme, flape. */
 function anim(ws: Surf, es: Surf, rd: Hinged, legs: Leg[], lim: [number, number, number, number], extra: (f: Flight, dt: number) => void, aft = 0.1) {
@@ -151,4 +199,4 @@ function anim(ws: Surf, es: Surf, rd: Hinged, legs: Leg[], lim: [number, number,
   };
 }
 
-export const buildAircraft = (id: AircraftId): AircraftModel => ({ c172, a29, e195, gripen })[id]();
+export const buildAircraft = (id: AircraftId): AircraftModel => ({ c172, a29, e195, gripen, f22 })[id]();

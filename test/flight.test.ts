@@ -17,6 +17,8 @@ const PERF: Record<AircraftId, { stall: [number, number]; vmax: [number, number,
   a29:    { stall: [70, 92],   vmax: [280, 335, 3000],   climb: [3000, 5200],  roll: [200, 650] },
   e195:   { stall: [88, 118],  vmax: [440, 520, 10500],  climb: [2000, 6500],  roll: [800, 1700] },
   gripen: { stall: [95, 140],  vmax: [1000, 1250, 11000], climb: [25000, 65000], roll: [250, 800] },
+  // estol do F-22: sem valor público; só garante que fica bem abaixo da aproximação (140 kt)
+  f22:    { stall: [80, 125],  vmax: [1120, 1300, 11000], climb: [45000, 80000], roll: [250, 800] },
 };
 
 for (const id of Object.keys(PERF) as AircraftId[]) {
@@ -71,7 +73,7 @@ for (const id of Object.keys(PERF) as AircraftId[]) {
     const f = mk(id, 1500); f.trimAt(s.cruise, 0); f.ctl.throttle = Math.min(1, f.ctl.throttle + 0.25); f.ctl.roll = 1; let t = 0;
     while (Math.abs(f.bank) < Math.min(s.bankHold, 1.05) && t++ < 500) f.update(0.02);
     f.ctl.roll = 0; let lo = 0; run(f, 25, () => { lo = Math.min(lo, f.pos.y - 1500); });
-    within(Math.abs(f.bank * 57.3), 20, 85, 'inclinação retida'); within(lo, id === 'gripen' ? -60 : -35, 0, `${id} perda máxima de altura`); within(Math.abs(f.vel.y), 0, 2.5, 'vertical ao fim m/s');
+    within(Math.abs(f.bank * 57.3), 20, 85, 'inclinação retida'); within(lo, s.gLimit[0] > 8 ? -60 : -35, 0, `${id} perda máxima de altura`); within(Math.abs(f.vel.y), 0, 2.5, 'vertical ao fim m/s');
   });
   test(`${id}: decolagem, curva e pouso sem quebrar`, () => {
     const f = new Flight(s, flat); f.setFlaps(1); f.placeOnGround(0, 0, 0); run(f, 2); assert.equal(f.crashed, null);
@@ -93,3 +95,27 @@ for (const id of Object.keys(PERF) as AircraftId[]) {
     within(l.vel.length(), 0, 1, 'parou'); within(-l.pos.z, 1000, 6000, 'distância total');
   });
 }
+
+test('f22: supercruzeiro, passa de Mach 1,5 sem pós-combustão; o Gripen não', () => {
+  const top = (id: AircraftId) => { const f = mk(id, 12000); f.trimAt(480 * KT, 0); f.ctl.throttle = 0.88; f.vel.multiplyScalar(1.55 * 295 / f.vel.length()); run(f, 400); return f.mach; };
+  within(top('f22'), 1.5, 1.95, 'F-22 Mach seco'); within(top('gripen'), 0.8, 1.4, 'Gripen Mach seco');
+});
+test('f22: pós-estol só no modo realista, e volta ao soltar o manche', () => {
+  for (const assist of [true, false]) {
+    const f = mk('f22', 4000); f.assist = assist; f.trimAt(220 * KT, 0); f.ctl.throttle = 1; f.ctl.pitch = 1; let a = 0, side = 0; run(f, 5, () => { a = Math.max(a, f.alpha * 57.3); side = Math.max(side, Math.abs(f.bank) * (Math.abs(f.pitch) < 1.2 ? 57.3 : 0)); });
+    within(a, assist ? 15 : 40, assist ? 29 : 65, `ângulo de ataque máx. (assistida ${assist})`);
+    f.ctl.pitch = 0; run(f, 8); assert.equal(f.crashed, null); within(Math.abs(f.alpha * 57.3), 0, 28, 'ângulo de ataque depois de soltar');
+  }
+});
+
+for (const id of ['gripen', 'f22'] as const) test(`${id}: chegar um pouco rápido não bate a cauda no arredondamento`, () => {
+  const s = SPECS[id], gy = -s.gear[1].pos[1];
+  for (const extra of [0, 5, 10]) for (const k of [0.12, 0.16, 0.2]) {
+    const l = new Flight(s, flat), v = s.vref + extra * KT; l.setFlaps(9); l.pos.set(0, 150, 0); l.trimAt(v, 0, -0.052); let down = false;
+    run(l, 60, () => {
+      const h = l.agl - gy, flare = v * k, want = h > flare ? -Math.sin(0.052) * l.vel.length() : -0.5 - (h / flare) * 2.2;
+      if (!l.onGround && !down) { l.ctl.pitch = Math.max(-0.4, Math.min(0.5, (want - l.vel.y) * 0.22)); if (h < flare) l.ctl.throttle = 0; } else { down = true; l.ctl.throttle = l.ctl.pitch = 0; l.ctl.brake = true; }
+    });
+    assert.equal(l.crashed, null, `vref+${extra}, arredondando a ${(v * k).toFixed(0)} m`);
+  }
+});

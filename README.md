@@ -2,7 +2,7 @@
 
 Simulador de voo para o navegador, feito para o celular na horizontal. Sem servidor: é um site estático.
 
-**Aviões:** Cessna 172, Embraer A-29 Super Tucano, Embraer E195-E2, Saab Gripen E.
+**Aviões:** Cessna 172, Embraer A-29 Super Tucano, Embraer E195-E2, Saab Gripen E, Lockheed Martin F-22A.
 **Cenários:** Rio de Janeiro, Alpes (Matterhorn), Grand Canyon, Fernando de Noronha. Todos com imagem de satélite e relevo reais; no Rio, também 330 mil prédios reais.
 
 ## Escola de voo
