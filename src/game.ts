@@ -43,7 +43,7 @@ export class Game {
   resize() { const w = innerWidth, h = innerHeight; this.camera.aspect = w / h; this.renderer.setSize(w, h, false); this.camera.updateProjectionMatrix(); }
   private applyQuality() {
     const q = this.quality, max = Math.min(devicePixelRatio || 1, 2); this.frame.pr = Math.max(0.7, max * (0.5 + 0.5 * q)); this.renderer.setPixelRatio(atmo.uPx.value = this.frame.pr); this.renderer.setSize(innerWidth, innerHeight, false);
-    if (this.terrain) this.terrain.detail = 1.7 + 0.8 * q; if (this.buildings) { this.buildings.range = 5000 + 6000 * q; this.buildings.density = 0.5 + 0.5 * q; }
+    if (this.terrain) { this.terrain.detail = 1.7 + 0.8 * q; this.terrain.close = 560 * q; } if (this.buildings) { this.buildings.range = 5000 + 6000 * q; this.buildings.density = 0.5 + 0.5 * q; }
   }
   /** mantém ~60 quadros/s baixando ou subindo a qualidade aos poucos */
   private tune(dt: number) {

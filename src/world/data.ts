@@ -118,7 +118,7 @@ export class SceneData extends Relief {
       const t = new Texture(b as unknown as HTMLImageElement); t.flipY = false; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = srgb ? 8 : 2;
       if (srgb) t.colorSpace = SRGBColorSpace; t.needsUpdate = true; return t;
     };
-    this.tex = { inner: mk(img.inner, true), outer: img.outer && mk(img.outer, true), water: mk(img.water, false), waterOuter: img.waterOuter && mk(img.waterOuter, false), ground: mk(img.ground, false), lights: mk(img.lights, false) }; this.tex.ground.anisotropy = 8;
+    this.tex = { inner: mk(img.inner, true), outer: img.outer && mk(img.outer, true), water: mk(img.water, false), waterOuter: img.waterOuter && mk(img.waterOuter, false), ground: mk(img.ground, false), lights: mk(img.lights, false) }; this.tex.ground.anisotropy = 4;
     // mapa clareado uma vez só (ctx.filter não existe no Safari)
     const bright = (c: HTMLCanvasElement) => { const g = c.getContext('2d')!, d = g.getImageData(0, 0, c.width, c.height), k = def.sea ? 1.6 : 0.95; for (let i = 0; i < d.data.length; i += 4) { d.data[i] *= k; d.data[i + 1] *= k; d.data[i + 2] *= k; } const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d')!.putImageData(d, 0, 0); return o; };
     const col = pixels(img.inner, 1024); this.color = col.d; this.colorN = 1024; this.thumb = bright(col.c); this.thumbOuter = img.outer && bright(pixels(img.outer, 512).c);

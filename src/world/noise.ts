@@ -73,6 +73,6 @@ export function groundTexture(n = 256): DataArrayTexture {
       d[o] = c(0.5 + (H[i] - at(H, x + 1, y)) * l.bump * 0.5); d[o + 1] = c(0.5 + (H[i] - at(H, x, y + 1)) * l.bump * 0.5); d[o + 2] = c(0.5 + (H[i] - m) * l.tone * 0.5); d[o + 3] = c(0.5 + (H[i] - m));
     }
   });
-  const t = new DataArrayTexture(d, n, n, 4); t.format = RGBAFormat; t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  const t = new DataArrayTexture(d, n, n, 4); t.format = RGBAFormat; t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true;
   return t;
 }
