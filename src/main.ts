@@ -879,7 +879,7 @@ async function boot() {
     if (q.get('airport')) prefs.airport = +q.get('airport')!;
     if (q.get('cam')) game.cam = q.get('cam') as typeof game.cam;
     paintMenu();
-    if (dare) rival = { id: dare.mission.id, score: dare.score };
+    if (dare?.score) rival = { id: dare.mission.id, score: dare.score };
     void fly(null, dare?.mission ?? null);
   }
   if (q.has('debug')) {
