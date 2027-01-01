@@ -106,11 +106,11 @@ function pixels(b: ImageBitmap, n: number) { const c = document.createElement('c
 
 export class SceneData extends Relief {
   readonly meta: Meta;
-  readonly tex: { inner: Texture; outer: Texture | null; water: Texture; waterOuter: Texture | null; ground: Texture }; readonly ground: GroundPlan;
+  readonly tex: { inner: Texture; outer: Texture | null; water: Texture; waterOuter: Texture | null; ground: Texture; lights: Texture }; readonly ground: GroundPlan;
   readonly buildingsRaw: ArrayBuffer | null;
   readonly color: Uint8ClampedArray; readonly colorN: number; readonly thumb: HTMLCanvasElement; readonly thumbOuter: HTMLCanvasElement | null;
 
-  constructor(def: SceneDef, meta: Meta, inner: Float32Array, outer: Float32Array | null, img: { inner: ImageBitmap; outer: ImageBitmap | null; water: ImageBitmap; waterOuter: ImageBitmap | null; ground: ImageBitmap }, ground: GroundPlan, buildings: ArrayBuffer | null) {
+  constructor(def: SceneDef, meta: Meta, inner: Float32Array, outer: Float32Array | null, img: { inner: ImageBitmap; outer: ImageBitmap | null; water: ImageBitmap; waterOuter: ImageBitmap | null; ground: ImageBitmap; lights: ImageBitmap }, ground: GroundPlan, buildings: ArrayBuffer | null) {
     const wn = 1024, water = pixels(img.water, wn).d;
     super(def, meta, inner, outer, (u, v) => water[(Math.min(wn - 1, Math.max(0, (v * wn) | 0)) * wn + Math.min(wn - 1, Math.max(0, (u * wn) | 0))) * 4]);
     this.ground = ground; this.meta = meta; this.buildingsRaw = buildings;
@@ -118,7 +118,7 @@ export class SceneData extends Relief {
       const t = new Texture(b as unknown as HTMLImageElement); t.flipY = false; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = srgb ? 8 : 2;
       if (srgb) t.colorSpace = SRGBColorSpace; t.needsUpdate = true; return t;
     };
-    this.tex = { inner: mk(img.inner, true), outer: img.outer && mk(img.outer, true), water: mk(img.water, false), waterOuter: img.waterOuter && mk(img.waterOuter, false), ground: mk(img.ground, false) }; this.tex.ground.anisotropy = 8;
+    this.tex = { inner: mk(img.inner, true), outer: img.outer && mk(img.outer, true), water: mk(img.water, false), waterOuter: img.waterOuter && mk(img.waterOuter, false), ground: mk(img.ground, false), lights: mk(img.lights, false) }; this.tex.ground.anisotropy = 8;
     // mapa clareado uma vez só (ctx.filter não existe no Safari)
     const bright = (c: HTMLCanvasElement) => { const g = c.getContext('2d')!, d = g.getImageData(0, 0, c.width, c.height), k = def.sea ? 1.6 : 0.95; for (let i = 0; i < d.data.length; i += 4) { d.data[i] *= k; d.data[i + 1] *= k; d.data[i + 2] *= k; } const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d')!.putImageData(d, 0, 0); return o; };
     const col = pixels(img.inner, 1024); this.color = col.d; this.colorN = 1024; this.thumb = bright(col.c); this.thumbOuter = img.outer && bright(pixels(img.outer, 512).c);
@@ -143,7 +143,7 @@ export async function loadScene(def: SceneDef, maxTex: number, onProgress: (f: n
   const base = `${import.meta.env.BASE_URL}scenes/${def.id}/`;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Falha ao baixar ${f} (${r.status})`); return r; };
   const meta: Meta = await (await get('meta.json')).json();
-  const parts: [string, number][] = [['inner.webp', 50], ['inner.hgt', 15], ['water.webp', 2], ['ground.webp', 1], ['ground.json', 1]];
+  const parts: [string, number][] = [['inner.webp', 50], ['inner.hgt', 15], ['water.webp', 2], ['ground.webp', 1], ['ground.json', 1], ['lights.webp', 1]];
   if (meta.layers.outer) parts.push(['outer.webp', 12], ['outer.hgt', 10], ['water-outer.webp', 1]);
   if (meta.buildings) parts.push(['buildings.bin', 30]);
   const total = parts.reduce((a, p) => a + p[1], 0); let done = 0;
@@ -155,5 +155,5 @@ export async function loadScene(def: SceneDef, maxTex: number, onProgress: (f: n
     done += w; onProgress(done / total); return [f, v];
   }))) as Record<string, never>;
   return new SceneData(def, meta, decode(files['inner.hgt'], meta.layers.inner), meta.layers.outer ? decode(files['outer.hgt'], meta.layers.outer) : null,
-    { inner: files['inner.webp'], outer: files['outer.webp'] ?? null, water: files['water.webp'], waterOuter: files['water-outer.webp'] ?? null, ground: files['ground.webp'] }, JSON.parse(new TextDecoder().decode(files['ground.json'])) as GroundPlan, files['buildings.bin'] ?? null);
+    { inner: files['inner.webp'], outer: files['outer.webp'] ?? null, water: files['water.webp'], waterOuter: files['water-outer.webp'] ?? null, ground: files['ground.webp'], lights: files['lights.webp'] }, JSON.parse(new TextDecoder().decode(files['ground.json'])) as GroundPlan, files['buildings.bin'] ?? null);
 }

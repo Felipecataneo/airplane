@@ -3,6 +3,7 @@ import type { Flight } from '../sim/flight.ts';
 import type { AircraftId } from '../sim/specs.ts';
 import { type Cockpit, c172Cockpit, C172_EYE, C172_TILT } from './cockpit.ts';
 import { beacon, foil, glass, Hinged, leg, type Leg, loft, mesh, metal, mid, mirror, paint, pilot, propeller, rod, rubber, seat, type Sec, Skin, turbofan } from './kit.ts';
+import { atmo } from '../world/atmosphere.ts';
 
 export interface AircraftModel {
   root: Group; update(f: Flight, dt: number): void;
@@ -60,7 +61,7 @@ function c172(): AircraftModel {
   // montada só quando alguém entra: o menu e o tráfego usam este mesmo modelo e não precisam dela
   let cab: Cockpit | null = null;
   const show = (inside: boolean) => { if (inside && !cab) root.add((cab = c172Cockpit()).group); if (cab) cab.group.visible = inside; pr.inside = inside; hull.castShadow = !inside; }; // a fuselagem é opaca: de dentro, taparia o sol das janelas
-  return { root, eye: C172_EYE, size: 8.3, tips, cockpit: { tilt: C172_TILT, show }, update: anim(ws, es, rd, legs, [20 * D, 23 * D, 17 * D, 30 * D], (f, dt) => { pr.update(f.propRpm, dt); lt(f.time); if (cab?.group.visible) cab.update(f, dt, 0); }) };
+  return { root, eye: C172_EYE, size: 8.3, tips, cockpit: { tilt: C172_TILT, show }, update: anim(ws, es, rd, legs, [20 * D, 23 * D, 17 * D, 30 * D], (f, dt) => { pr.update(f.propRpm, dt); lt(f.time); if (cab?.group.visible) cab.update(f, dt, atmo.uNight.value); }) };
 }
 
 function a29(): AircraftModel {

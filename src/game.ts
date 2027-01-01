@@ -42,7 +42,7 @@ export class Game {
 
   resize() { const w = innerWidth, h = innerHeight; this.camera.aspect = w / h; this.renderer.setSize(w, h, false); this.camera.updateProjectionMatrix(); }
   private applyQuality() {
-    const q = this.quality, max = Math.min(devicePixelRatio || 1, 2); this.frame.pr = Math.max(0.7, max * (0.5 + 0.5 * q)); this.renderer.setPixelRatio(this.frame.pr); this.renderer.setSize(innerWidth, innerHeight, false);
+    const q = this.quality, max = Math.min(devicePixelRatio || 1, 2); this.frame.pr = Math.max(0.7, max * (0.5 + 0.5 * q)); this.renderer.setPixelRatio(atmo.uPx.value = this.frame.pr); this.renderer.setSize(innerWidth, innerHeight, false);
     if (this.terrain) this.terrain.detail = 1.7 + 0.8 * q; if (this.buildings) { this.buildings.range = 5000 + 6000 * q; this.buildings.density = 0.5 + 0.5 * q; }
   }
   /** mantém ~60 quadros/s baixando ou subindo a qualidade aos poucos */
@@ -58,7 +58,7 @@ export class Game {
 
   // ---------- menu ----------
   showPreview(id: AircraftId, time: TimeId, scene: SceneId) {
-    const key = `${id}`; const def = SCENES[scene]; const g = def.farColor;
+    atmo.uLampR.value = atmo.uShadeK.value.z = 0; const key = `${id}`; const def = SCENES[scene]; const g = def.farColor;
     if (this.pvId !== key) { if (this.pv) { this.pvGrp.remove(this.pv.root); disposeTree(this.pv.root); } this.pvId = key; this.pv = buildAircraft(id); this.pvGrp.add(this.pv.root); const s = SPECS[id], f = new Flight(s, { height: () => 0, isWater: () => false, obstacle: () => -Infinity }); f.placeOnGround(0, 0, 0); for (let i = 0; i < 400; i++) f.step(1 / 200); f.propRpm = 0; this.pvGrp.position.y = f.pos.y; this.pv.update(f, 0); }
     this.preview.add(this.pvGrp, this.pvGround); this.pvGround.material.color.setRGB(0.17 + g[0] * 0.5, 0.165 + g[1] * 0.5, 0.155 + g[2] * 0.5); this.light(this.preview, time, def.latitude, [0.12, 0.12, 0.12]);
   }
@@ -94,7 +94,7 @@ export class Game {
     const f = this.flight!, m = this.model!; this.tune(dt); if (!paused) { f.update(dt); atmo.uTime.value += dt; }
     m.root.position.copy(f.viewPos); m.root.quaternion.copy(f.viewQ); m.update(f, paused ? 0 : dt); m.root.updateMatrixWorld(true);
     if (!look.active) { const k = damp(this.cam === 'cabine' ? 2.5 : 0.8, dt); look.yaw = Math.atan2(Math.sin(look.yaw), Math.cos(look.yaw)); if (!paused && (f.tas > 15 || this.cam === 'cabine')) { look.yaw -= look.yaw * k; look.pitch -= look.pitch * k; } }
-    this.lookState = look; this.place(dt, false); this.groundShadow(f); this.sunShadow(f.viewPos, m.size);
+    this.lookState = look; this.place(dt, false); this.lamp(f, m.size); this.groundShadow(f); this.sunShadow(f.viewPos, m.size);
     this.terrain!.update(this.camera); this.clouds!.update(this.camera, dt); this.buildings?.update(this.camera); this.airports!.update(this.camera); this.trees!.update(this.camera); this.traffic?.update(paused ? 0 : dt, f, this.camera.position); this.renderer.render(this.scene, this.camera);
   }
 
@@ -138,12 +138,18 @@ export class Game {
     c.fov = Math.min(95, fov); c.near = near; c.updateProjectionMatrix(); c.updateMatrixWorld();
   }
 
+  /** Farol de pouso: aceso no escuro com o trem baixado. */
+  private lamp(f: Flight, size: number) {
+    const on = atmo.uNight.value > 0.1 && f.gear > 0.9 && !f.crashed; atmo.uLampR.value = on ? 420 * atmo.uNight.value : 0; if (!on) return;
+    atmo.uLampD.value.set(0, -0.09, -1).normalize().applyQuaternion(f.viewQ); atmo.uLampP.value.set(0, 0, -size * 0.3).applyQuaternion(f.viewQ).add(f.viewPos);
+  }
+
   /** Sombra do avião projetada no plano do chão. */
   private groundShadow(f: Flight) {
     const L = atmo.uSunDir.value, d = this.data!, k = Math.min(f.agl, 400) / Math.max(L.y, 0.08), gx = f.viewPos.x - L.x * k, gz = f.viewPos.z - L.z * k, h = d.height(gx, gz), e = this.model!.size * 0.4; const on = f.agl < 260 && f.agl / Math.max(L.y, 0.08) < 900; this.shadowGrp.visible = on; if (!on) return;
     const n = new Vector3(d.height(gx - e, gz) - d.height(gx + e, gz), 2 * e, d.height(gx, gz - e) - d.height(gx, gz + e)).normalize(), D = n.x * gx + n.y * (h + 0.05) + n.z * gz, nl = n.dot(L); if (nl < 0.03) { this.shadowGrp.visible = false; return; }
     const P = new Matrix4().set(1 - L.x * n.x / nl, -L.x * n.y / nl, -L.x * n.z / nl, L.x * D / nl, -L.y * n.x / nl, 1 - L.y * n.y / nl, -L.y * n.z / nl, L.y * D / nl, -L.z * n.x / nl, -L.z * n.y / nl, 1 - L.z * n.z / nl, L.z * D / nl, 0, 0, 0, 1);
-    this.shadowMat.opacity = 0.56 * Math.max(0, 1 - f.agl / 260); for (const s of this.shadow) { let v = true; for (let o = s.src as Mesh['parent']; o && v; o = o.parent) v = o.visible; s.m.visible = v; if (v) s.m.matrixWorld.multiplyMatrices(P, s.src.matrixWorld); }
+    this.shadowMat.opacity = 0.56 * (1 - 0.45 * atmo.uNight.value) * Math.max(0, 1 - f.agl / 260); for (const s of this.shadow) { let v = true; for (let o = s.src as Mesh['parent']; o && v; o = o.parent) v = o.visible; s.m.visible = v; if (v) s.m.matrixWorld.multiplyMatrices(P, s.src.matrixWorld); }
   }
 
   private dropTraffic() { if (this.traffic) { this.scene.remove(this.traffic.group); this.traffic.dispose(); this.traffic = null; } }

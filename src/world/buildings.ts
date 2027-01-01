@@ -61,9 +61,10 @@ export class Buildings {
         ${ATMO_GLSL}
         float h1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
         void main() {
-          float dist = distance(cameraPosition, vP), s = vSeed * 255.0; vec3 N = normalize(vN), V = (cameraPosition - vP) / dist;
+          float dist = distance(cameraPosition, vP), s = floor(vSeed * 255.0 + 0.5); // sem arredondar, a interpolação varia na última casa e o sorteio vira chuvisco
+          vec3 N = normalize(vN), V = (cameraPosition - vP) / dist;
           float warm = h1(s), lum = 0.34 + 0.3 * h1(s + 3.0);
-          vec3 wall = mix(vec3(1.0, 0.96, 0.9), mix(vec3(1.0, 0.86, 0.68), vec3(0.86, 0.9, 0.95), step(0.6, warm)), h1(s + 7.0)) * lum, c; vec3 spec = vec3(0.0);
+          vec3 wall = mix(vec3(1.0, 0.96, 0.9), mix(vec3(1.0, 0.86, 0.68), vec3(0.86, 0.9, 0.95), step(0.6, warm)), h1(s + 7.0)) * lum, c; vec3 spec = vec3(0.0), glow = vec3(0.0);
           if (N.y > 0.5) {
             vec3 tile = vec3(0.40, 0.19, 0.11) * (0.7 + 0.5 * h1(s + 5.0)), slab = vec3(0.34, 0.33, 0.31) * (0.6 + 0.7 * h1(s + 9.0));
             c = vH < 9.5 && warm < 0.72 ? tile : slab;
@@ -74,9 +75,14 @@ export class Buildings {
             win = mix(band > 0.5 ? 0.5 : 0.31, win, k);
             vec3 glass = vec3(0.05, 0.065, 0.08); c = mix(wall, glass, win * 0.88);
             vec3 R = reflect(-V, N); spec = skyColor(vec3(R.x, abs(R.y), R.z), vP.y) * win * (0.08 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 4.0));
+            if (uNight > 0.0) { // janelas acesas: algumas, em tons diferentes; de longe, a média delas
+              float id = h1(floor(vF.x / bay) * 7.13 + floor(vF.y / fl) * 31.7 + s * 3.1), use = 0.04 + 0.34 * h1(s + 17.0) * h1(s + 23.0), grp = h1(floor(vF.x / bay / 3.0) * 5.7 + floor(vF.y / fl / 2.0) * 17.9 + s * 1.7);
+              float on = mix(step(1.0 - use, grp) * 0.8 * (1.0 - smoothstep(5.0, 12.0, px)) + use * smoothstep(5.0, 12.0, px), step(1.0 - use, id), k);
+              glow = mix(vec3(1.0, 0.62, 0.3), vec3(0.9, 0.95, 1.0), step(0.72, h1(id * 53.0 + s))) * win * on * (0.45 + 0.6 * h1(id * 11.0)) * uNight; spec *= 1.0 - 0.7 * uNight;
+            }
             c *= mix(0.62, 1.0, clamp(vF.y / 9.0, 0.0, 1.0));
           }
-          vec3 lit = c * (uSunCol * max(dot(N, uSunDir), 0.0) * 0.72 + uAmbient * (0.62 + 0.3 * N.y)) + spec;
+          vec3 lit = c * (uSunCol * cloudLight(vP) * max(dot(N, uSunDir), 0.0) * 0.72 + uAmbient * (0.62 + 0.3 * N.y) + landingLight(vP) + vec3(0.07, 0.045, 0.02) * uNight * exp(-max(vF.y, 0.0) / 9.0) * (1.0 - N.y)) + spec + glow;
           gl_FragColor = vec4(aerial(lit, vP, cameraPosition), 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

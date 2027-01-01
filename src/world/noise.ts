@@ -29,15 +29,25 @@ export function detailTexture(n = 256): DataTexture {
   return t;
 }
 
-/** Tufo de nuvem: alfa suave com bordas irregulares. */
-export function puffTexture(n = 128): DataTexture {
-  const f = fbm(n, 4242, 4, 5), d = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const u = x / (n - 1) * 2 - 1, v = y / (n - 1) * 2 - 1, r = Math.hypot(u, v), i = y * n + x;
-    const e = Math.max(0, 1 - r), a = Math.max(0, Math.min(1, (e * 1.75 + (f[i] - 0.5) * 1.5 * (1 - e * 0.5) - 0.28) * 1.35)) * Math.min(1, e * 6);
-    d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = Math.round(f[i] * 255); d[i * 4 + 3] = Math.round(a * a * (3 - 2 * a) * 255);
+/** Quatro tufos de nuvem em 2x2, como montes de bolhas vistos de frente. RG = normal, B = espessura, A = opacidade. */
+export function puffTexture(n = 192): DataTexture {
+  const N = n * 2, d = new Uint8Array(N * N * 4), f = fbm(n, 4242, 6, 5); let s = 90210; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  for (let k = 0; k < 4; k++) {
+    const h = new Float32Array(n * n), balls: [number, number, number, number][] = [[0, 0, 0.5, 0]];
+    for (let i = 0; i < 46; i++) { const a = rnd() * 6.283, r = 0.2 + 0.42 * Math.sqrt(rnd()); balls.push([Math.cos(a) * r, Math.sin(a) * r, 0.09 + rnd() * 0.17, 0.42 * (1 - r)]); }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = y * n + x, w = (f[i] - 0.5) * 0.2, u = x / (n - 1) * 2 - 1 + w, v = y / (n - 1) * 2 - 1 + (f[(i + 977) % (n * n)] - 0.5) * 0.2; let m = 0;
+      for (const [bx, by, r, z] of balls) { const q = r * r - (u - bx) ** 2 - (v - by) ** 2; if (q > 0) { const t = z + Math.sqrt(q); if (t > m) m = t; } }
+      h[i] = m > 0 ? m + (f[i] - 0.5) * 0.16 : 0;
+    }
+    const at = (x: number, y: number) => h[Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))], ox = (k & 1) * n, oy = (k >> 1) * n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const gx = (at(x + 3, y) - at(x - 3, y)) * n / 12, gy = (at(x, y + 3) - at(x, y - 3)) * n / 12, l = 1 / Math.hypot(gx, gy, 1.9), o = ((oy + y) * N + ox + x) * 4, i = y * n + x, e = Math.max(0, 1 - Math.hypot(x / (n - 1) * 2 - 1, y / (n - 1) * 2 - 1));
+      let a = 0; for (let b = -2; b <= 2; b += 2) for (let c = -2; c <= 2; c += 2) a += at(x + b, y + c); a = Math.max(0, Math.min(1, (a / 9 - 0.05) * 1.9 + (f[i] - 0.5) * 0.7)) * Math.min(1, e * 7);
+      d[o] = 128 - gx * l * 127; d[o + 1] = 128 - gy * l * 127; d[o + 2] = Math.min(255, h[i] * 300); d[o + 3] = a * a * (3 - 2 * a) * 255;
+    }
   }
-  const t = new DataTexture(d, n, n, RGBAFormat); t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  const t = new DataTexture(d, N, N, RGBAFormat); t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
   return t;
 }
 

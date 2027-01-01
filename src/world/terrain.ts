@@ -30,7 +30,7 @@ export class Terrain {
         tC: { value: d.tex.inner }, tCo: { value: d.tex.outer ?? blank }, tW: { value: d.tex.water }, tWo: { value: d.tex.waterOuter ?? blank }, tD: { value: noise },
         uSize: { value: d.inner.size }, uSizeO: { value: d.outer?.size ?? 1 }, uOuter: { value: d.outer ? 1 : 0 }, uDetail: { value: this.detail },
         uFarH: { value: d.def.farHeight }, uFarC: { value: new Color().setRGB(...d.def.farColor) }, uSeaC: { value: new Color().setRGB(...d.def.seaColor) }, uFarSea: { value: d.def.sea ? 1 : 0 }, uSand: { value: d.def.sand ? 1 : 0 },
-        tM: { value: groundTexture() }, tA: { value: d.tex.ground }, uA: { value: [0, 1].map(i => { const w = d.ground.windows[i]; return w ? new Vector4(w[0], w[1], w[2], i) : new Vector4(0, 0, 0, 0); }) }, uAn: { value: d.ground.windows.length },
+        tM: { value: groundTexture() }, tA: { value: d.tex.ground }, uA: { value: [0, 1].map(i => { const w = d.ground.windows[i]; return w ? new Vector4(w[0], w[1], w[2], i) : new Vector4(0, 0, 0, 0); }) }, uAn: { value: d.ground.windows.length }, tL: { value: d.tex.lights },
       },
       vertexShader: /* glsl */`
         in vec4 node; out vec3 vP;
@@ -56,7 +56,7 @@ export class Terrain {
       fragmentShader: /* glsl */`
         precision highp float; in vec3 vP; out vec4 outC;
         uniform sampler2D tN, tNo, tC, tCo, tW, tWo, tD; uniform float uSize, uSizeO, uOuter, uFarSea, uSand; uniform vec3 uFarC, uSeaC;
-        uniform mediump sampler2DArray tM; uniform sampler2D tA; uniform vec4 uA[2]; uniform float uAn;
+        uniform mediump sampler2DArray tM; uniform sampler2D tA, tL; uniform vec4 uA[2]; uniform float uAn;
         ${ATMO_GLSL}
         vec3 nrm(vec4 t) { vec2 n = (t.xy * 255.0 - 128.0) / 127.0; return vec3(n.x, sqrt(max(0.0, 1.0 - dot(n, n))), n.y); }
         #define gl_FragColor outC
@@ -99,9 +99,9 @@ export class Terrain {
             c = mix(c, asph, paved); bump *= 1.0 - paved;
           }
           N = normalize(N + bump + vec3(n1.r - 0.5, 0.0, n1.g - 0.5) * near * mix(0.25, 0.9, veg) * (1.0 - paved));
-          float ndl = max(dot(N, uSunDir), 0.0);
+          float ndl = max(dot(N, uSunDir), 0.0), cl = cloudLight(vP);
           // a foto já traz sombreamento próprio: suaviza o sol calculado para não escurecer duas vezes
-          vec3 lit = c * (uSunCol * mix(ndl, 0.55 * max(uSunDir.y, 0.12) + 0.45 * ndl, 0.35 * (1.0 - smoothstep(0.3, 0.7, lum))) * 0.72 + uAmbient * (0.72 + 0.28 * N.y) * (1.0 - 0.3 * snow));
+          vec3 lit = c * (uSunCol * cl * mix(ndl, 0.55 * max(uSunDir.y, 0.12) + 0.45 * ndl, 0.35 * (1.0 - smoothstep(0.3, 0.7, lum))) * 0.72 + uAmbient * (0.72 + 0.28 * N.y) * (1.0 - 0.3 * snow)) + c * landingLight(vP) * max(dot(N, -uLampD) + 0.35, 0.0);
           // --- água ---
           float sea = smoothstep(0.45, 0.65, wat) * (1.0 - paved);
           if (sea > 0.0) {
@@ -111,10 +111,20 @@ export class Terrain {
             vec3 Nw = normalize(vec3(w.x * 0.42, 1.0, w.y * 0.42));
             float f = 0.02 + 0.98 * pow(1.0 - max(dot(Nw, V), 0.0), 5.0) * 0.78;
             vec3 R = reflect(-V, Nw); R.y = abs(R.y);
-            vec3 body = mix(uSeaC, c * 0.9, 0.42) * (uSunCol * max(uSunDir.y, 0.05) * 0.5 + uAmbient);
+            vec3 body = mix(uSeaC, c * 0.9, 0.42) * (uSunCol * cl * max(uSunDir.y, 0.05) * 0.5 + uAmbient);
             float rough = mix(420.0, 70.0, clamp(dist / 12000.0, 0.0, 1.0)), sp = pow(max(dot(normalize(V + uSunDir), Nw), 0.0), rough);
-            vec3 wc = mix(body, skyColor(R, cameraPosition.y), f) + uSunCol * sp * (rough + 8.0) * 0.012 * (0.05 + f);
+            vec3 wc = mix(body, skyColor(R, cameraPosition.y), f) + uSunCol * cl * sp * (rough + 8.0) * 0.012 * (0.05 + f);
             lit = mix(lit, wc, sea);
+          }
+          // --- luzes das ruas: postes separados de perto, brilho contínuo de longe ---
+          if (uNight > 0.0 && wi > 0.0) {
+            float g = texture(tL, p / uSize + 0.5).r, st = g * g * 2.5, road = 0.0; st *= wi * (1.0 - 0.9 * sea);
+            if (st > 0.004) {
+              float w = length(px) + length(py), far = smoothstep(9.0, 42.0, w), glow = 0.0;
+              if (far < 1.0) { vec2 q = p / 38.0, i = floor(q); for (int a = 0; a < 4; a++) { vec2 o = i + vec2(a & 1, a >> 1) - step(fract(q), vec2(0.5)) , h = fract(sin(vec2(dot(o, vec2(127.1, 311.7)), dot(o, vec2(269.5, 183.3)))) * 43758.5453); if (h.x * 0.9 > st) continue; vec2 v = (q - o - 0.25 - 0.5 * h) * 38.0; float r2 = dot(v, v); glow += 0.1 * exp(-r2 / 130.0) + 1.8 * min(1.0, 1.6 / w) * exp(-r2 / max(1.4, w * w * 0.8)); } }
+              vec3 lamp = mix(vec3(1.0, 0.56, 0.2), vec3(1.0, 0.86, 0.66), smoothstep(0.35, 0.7, n3.b));
+              lit += lamp * mix(glow, min(st, 1.4) * 0.075 * (0.3 + 1.4 * n1.b), far) * uNight * 0.85;
+            }
           }
           outC = vec4(aerial(lit, vP, cameraPosition), 1.0);
           #include <tonemapping_fragment>

@@ -69,8 +69,10 @@ export class Airports {
     }
     this.taxiways(data, lights, lc);
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(lights), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(lc), 3));
-    this.group.add(new Points(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...atmo }, vertexShader: 'attribute vec3 color; varying vec3 vC; varying float vA; void main() { vC = color; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_PointSize = clamp(900.0 / -p.z, 2.0, 9.0); vA = clamp(1.0 - (-p.z) / 9000.0, 0.0, 1.0); }',
-      fragmentShader: `varying vec3 vC; varying float vA; ${ATMO_GLSL} void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC * 1.4, smoothstep(1.0, 0.2, d) * vA * mix(0.9, vC.b > vC.r * 2.0 && vC.g < 0.5 ? 0.0 : 0.45, smoothstep(0.1, 0.5, uSunDir.y))); }` })));
+    this.group.add(new Points(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...atmo }, vertexShader: `uniform float uNight, uPx; attribute vec3 color; varying vec3 vC; varying float vA;
+      void main() { vC = color; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; float d = -p.z; bool taxi = color.b > color.r * 2.0 && color.g < 0.5;
+        gl_PointSize = uPx * clamp(900.0 / d, taxi ? 1.2 : mix(1.6, 3.2, uNight), taxi ? 5.0 : mix(7.0, 9.0, uNight)); vA = clamp(1.0 - d / (taxi ? 1800.0 : 9000.0 + 9000.0 * uNight), 0.0, 1.0) * (taxi ? 0.7 : 1.0); }`,
+      fragmentShader: `varying vec3 vC; varying float vA; ${ATMO_GLSL} void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC * 1.4, smoothstep(1.0, 0.2, d) * vA * mix(0.9, vC.b > vC.r * 2.0 && vC.g < 0.5 ? 0.0 : 0.45, smoothstep(0.1, 0.5, uSunDir.y) * (1.0 - uNight))); }` })));
     if (data.def.hangars) this.hangars(data);
   }
 
