@@ -19,6 +19,11 @@ export class Sound {
     this.osc = ([['sawtooth', 0.5], ['square', 0.25], ['sawtooth', 0.35]] as const).map(([t, v]) => { const o = c.createOscillator(), g = c.createGain(); o.type = t; g.gain.value = v; o.connect(g).connect(lp); o.start(); this.stops.push(o); return o; });
     const one = (type: OscillatorType, name: string) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; g.gain.value = 0; o.connect(g).connect(this.cab); o.start(); this.stops.push(o); this.n[name] = { g }; return o; }; this.whine = one('triangle', 'whine'); this.horn = one('square', 'horn');
   }
+  /** sinal curto de etapa cumprida */
+  chime() {
+    const c = this.ctx; if (!c || this.muted) return;
+    [660, 990].forEach((fr, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.11; o.frequency.value = fr; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.4); });
+  }
   stop() { for (const s of this.stops) { try { s.stop(); s.disconnect(); } catch { /* já parado */ } } this.stops = []; this.osc = []; if (this.ctx && this.out) this.out.disconnect(); }
 
   update(f: Flight, inside: boolean, paused: boolean) {

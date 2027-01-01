@@ -5,6 +5,10 @@ Simulador de voo para o navegador, feito para o celular na horizontal. Sem servi
 **Aviões:** Cessna 172, Embraer A-29 Super Tucano, Embraer E195-E2, Saab Gripen E.
 **Cenários:** Rio de Janeiro, Alpes (Matterhorn), Grand Canyon, Fernando de Noronha. Todos com imagem de satélite e relevo reais; no Rio, também 330 mil prédios reais.
 
+## Escola de voo
+
+Cinco aulas no Cessna 172, em Fernando de Noronha: decolar, curvas, voo lento e estol, pouso, circuito completo. O instrutor (`src/lessons.ts`) só lê os instrumentos e diz o que corrigir; não muda a física nem os comandos. Em `test/lessons.test.ts`, um aluno simulado segue as instruções e precisa concluir todas.
+
 ## Rodar
 
 ```bash

@@ -21,7 +21,7 @@ export class Hud {
     g.restore(); g.fillStyle = '#0c1215'; g.strokeStyle = 'rgba(244,247,246,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, cy); g.lineTo(x + side * 7, cy - 6); g.lineTo(x + side * 7, cy - 12); g.lineTo(x + side * (W + 5), cy - 12); g.lineTo(x + side * (W + 5), cy + 12); g.lineTo(x + side * 7, cy + 12); g.lineTo(x + side * 7, cy + 6); g.closePath(); g.fill(); g.stroke();
   }
 
-  draw(f: Flight, o: { cockpit: boolean; fovPx: number; lookYaw: number; lookPitch: number }) {
+  draw(f: Flight, o: { cockpit: boolean; fovPx: number; lookYaw: number; lookPitch: number; bug?: number | null; mark?: { x: number; y: number; off: boolean; dist: number } | null }) {
     const g = this.g, s = f.s; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
     const port = this.h > this.w, cx = this.w / 2, sc = port ? 0.86 : Math.min(1.25, Math.max(0.88, this.h / 420)), cy = port ? this.h * 0.25 : Math.min(this.h * 0.38, 260), H = 128;
     const ias = f.ias * KT, alt = f.pos.y * FT, vs = f.vel.y * FT * 60, hdg = (f.heading * DEG + 360) % 360, ofs = port ? Math.min(118, this.w / 2 - 66) : Math.min(196, this.w * 0.23);
@@ -41,8 +41,16 @@ export class Hud {
     // proa
     const hy = port ? 78 : 22, hw = Math.min(118, this.w * 0.2); g.save(); g.fillStyle = C.plate; g.beginPath(); g.roundRect(cx - hw, hy - 14, hw * 2, 28, 5); g.fill(); g.clip(); g.strokeStyle = 'rgba(244,247,246,.7)'; g.lineWidth = 1.2;
     for (let d = Math.floor((hdg - 50) / 10) * 10; d < hdg + 50; d += 10) { const x = cx + (d - hdg) * 3.1, q = (d + 360) % 360, M = q % 30 === 0; g.beginPath(); g.moveTo(x, hy + 14); g.lineTo(x, hy + (M ? 8 : 11)); g.stroke(); if (M) this.txt(({ 0: 'N', 90: 'L', 180: 'S', 270: 'O' } as Record<number, string>)[q] ?? String(q / 10).padStart(2, '0'), x, hy - 1, 11, 'rgba(244,247,246,.8)'); }
-    g.restore(); g.fillStyle = '#0c1215'; g.beginPath(); g.roundRect(cx - 20, hy - 14, 40, 20, 4); g.fill(); this.txt(String(Math.round(hdg) % 360).padStart(3, '0'), cx, hy - 4, 14, C.green);
+    if (o.bug != null) { const e = ((o.bug - hdg + 540) % 360) - 180, x = cx + Math.max(-hw + 9, Math.min(hw - 9, e * 3.1)); g.fillStyle = C.cyan; g.beginPath(); g.moveTo(x - 8, hy - 14); g.lineTo(x + 8, hy - 14); g.lineTo(x, hy - 2); g.fill(); g.fillRect(x - 1.5, hy - 14, 3, 28); }
+    g.restore(); if (o.mark) this.gate(o.mark); g.fillStyle = '#0c1215'; g.beginPath(); g.roundRect(cx - 20, hy - 14, 40, 20, 4); g.fill(); this.txt(String(Math.round(hdg) % 360).padStart(3, '0'), cx, hy - 4, 14, C.green);
     this.alerts(f, cx, port ? hy + 34 : hy + 32, ias, vmo);
+  }
+
+  /** próximo anel: cantos em volta dele, ou seta na borda quando está fora do quadro */
+  private gate(m: { x: number; y: number; off: boolean; dist: number }) {
+    const g = this.g, t = m.dist > 950 ? `${(m.dist / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m.dist / 10) * 10} m`; g.strokeStyle = g.fillStyle = C.cyan; g.lineWidth = 2;
+    if (!m.off) { const r = Math.max(13, Math.min(60, 26000 / m.dist)); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.beginPath(); g.moveTo(m.x + a * r, m.y + b * (r - 6)); g.lineTo(m.x + a * r, m.y + b * r); g.lineTo(m.x + a * (r - 6), m.y + b * r); g.stroke(); } this.txt(t, m.x, m.y - r - 9, 12, C.cyan); return; }
+    const s = m.x >= this.w / 2 ? 1 : -1, x = this.w / 2 + s * Math.min(this.w / 2 - 34, 150), y = this.h * 0.47; g.beginPath(); g.moveTo(x + s * 13, y); g.lineTo(x - s * 5, y - 11); g.lineTo(x - s * 5, y + 11); g.fill(); this.txt(t, x, y + 22, 12, C.cyan);
   }
 
   /** mini-horizonte: inclinação e arfagem quando a câmera é externa */
