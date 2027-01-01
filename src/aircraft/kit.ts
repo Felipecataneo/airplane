@@ -142,7 +142,7 @@ export function propeller(parent: Object3D, z: number, R: number, blades: number
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d')!, gr = x.createRadialGradient(128, 128, 10, 128, 128, 127);
   gr.addColorStop(0, 'rgba(30,30,34,.5)'); gr.addColorStop(0.5, 'rgba(40,40,44,.2)'); gr.addColorStop(0.93, 'rgba(60,60,64,.13)'); gr.addColorStop(0.94, tip); gr.addColorStop(0.985, tip); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
   const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; const dm = new MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, side: DoubleSide, opacity: 0.8 }), disc = new Mesh(new CircleGeometry(R, 40), dm); disc.userData.noShadow = true; disc.userData.outside = true; g.add(disc);
-  return { group: g, update(rpm: number, dt: number) { const w = rpm / 60 * Math.PI * 2, f = Math.min(1, Math.max(0, (rpm - 250) / 500)); g.rotation.z -= Math.min(w * dt, 1.1 + 0.37); b.visible = f < 0.999; disc.visible = f > 0; dm.opacity = f * 0.85; } };
+  return { group: g, /** visto de dentro, o disco quase some */ inside: false, update(rpm: number, dt: number) { const w = rpm / 60 * Math.PI * 2, f = Math.min(1, Math.max(0, (rpm - 250) / 500)); g.rotation.z -= Math.min(w * dt, 1.1 + 0.37); b.visible = f < 0.999; disc.visible = f > 0; dm.opacity = f * (this.inside ? 0.22 : 0.85); } };
 }
 
 /** Nacele de turbofan com bordo de entrada metálico, fan e cone de escape. */

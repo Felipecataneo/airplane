@@ -66,3 +66,6 @@ body:not([data-state=fly]) #coach { display: none; } body[data-lesson] #tip { di
 
 /* medidor (?debug) */
 #perf { position: fixed; left: calc(var(--l) + 74px); top: calc(var(--t) + 102px); z-index: 5; width: 112px; padding: 5px 6px; border-radius: 8px; background: rgba(8, 14, 18, .8); } #perf pre { font: 400 9.5px/1.35 "B612 Mono", monospace; white-space: pre-wrap; max-height: 104px; overflow: hidden; } #perf button { width: 100%; min-height: 30px; margin-top: 4px; border-radius: 6px; border: 1px solid var(--line); font-size: 11px; } body[data-state=menu] #perf { display: none; }
+
+/* na cabine, as mensagens sobem para não cobrir o painel */
+@media (orientation: landscape) { body[data-cam=cabine] #tip { bottom: auto; top: calc(var(--t) + 66px); } }

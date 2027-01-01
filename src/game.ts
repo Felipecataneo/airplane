@@ -121,6 +121,8 @@ export class Game {
   }
   /** Destaca o próximo anel e esconde os que ficaram para trás. */
   markGate(n: number) { this.rings.children.forEach((m, i) => { m.visible = i >= n; (m as Mesh).material = i === n ? this.ringNext : this.ringMat; }); }
+  /** Os instrumentos do painel 3D estão à vista. */
+  get panel() { return this.cam === 'cabine' && !!this.model?.cockpit && innerWidth > innerHeight; }
   /** Ponto do mundo na tela (px), ou a direção dele se estiver fora do quadro. */
   project(x: number, y: number, z: number): { x: number; y: number; off: boolean } {
     const v = new Vector3(x, y, z).applyMatrix4(this.camera.matrixWorldInverse), behind = v.z > -1; if (behind) v.set(v.x, 0, -1e-3 - Math.abs(v.z) * 0.05); v.applyMatrix4(this.camera.projectionMatrix);
@@ -131,7 +133,7 @@ export class Game {
   private lookState = { yaw: 0, pitch: 0, active: false, zoom: 1 };
   private place(dt: number, snap: boolean) {
     const f = this.flight!, m = this.model!, c = this.camera, L = this.lookState, s = m.size, port = innerHeight > innerWidth, Y = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0); let fov = port ? 74 : 56, near = 0.5;
-    const inside = this.cam === 'cabine'; if (this.wasIn !== inside) { this.wasIn = inside; m.root.traverse(o => { if (o.userData.pilot || (o.userData.outside && o.parent === m.root)) o.visible = !inside; }); }
+    const inside = this.cam === 'cabine'; if (this.wasIn !== inside) { this.wasIn = inside; m.root.traverse(o => { if (o.userData.pilot || (o.userData.outside && o.parent === m.root)) o.visible = !inside; }); m.cockpit?.show(inside); }
     if (!f.crashed) this.shake = Math.min(1, (f.stall > 0.3 && !f.onGround ? 0.5 : 0) + (f.onGround ? Math.min(0.35, f.tas / 200) : 0) + Math.max(0, f.nz - 5) * 0.06); const sh = this.shake * (inside ? 0.012 : 0.02), t = f.time;
     if (this.cam === 'externa') {
       this.cq.slerp(f.viewQ, snap ? 1 : damp(f.onGround ? 6 : 4.2, dt)); const d = s * (port ? 1.8 : 1.2) * L.zoom + 2 + Math.min(4, f.tas * 0.012) * (s / 12), q = this.cq.clone(), fw = new Vector3(0, 0, -1).applyQuaternion(q), flat = Math.atan2(fw.x, -fw.z);
@@ -140,7 +142,7 @@ export class Game {
       const o = new Vector3(0, s * 0.27 + 0.6, d).applyAxisAngle(X, -L.pitch).applyAxisAngle(Y, L.yaw).applyQuaternion(q); this.camPos.copy(f.viewPos).add(o); const g = this.data!.height(this.camPos.x, this.camPos.z) + Math.min(1.6, s * 0.12); if (this.camPos.y < g) this.camPos.y = g;
       c.position.copy(this.camPos); c.up.copy(new Vector3(0, 1, 0).applyQuaternion(q)); c.lookAt(new Vector3(0, s * (port ? 0.1 : 0.2), -s * 0.5 * Math.cos(L.yaw)).applyQuaternion(q).add(f.viewPos)); fov += Math.min(8, f.tas * 0.02); near = Math.min(3, d * 0.25);
     } else if (inside) {
-      c.position.set(...m.eye).applyQuaternion(f.viewQ).add(f.viewPos); c.quaternion.copy(f.viewQ).multiply(new Quaternion().setFromAxisAngle(Y, L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, L.pitch)); fov = (port ? 80 : 62) * Math.min(1.2, L.zoom); near = 0.18;
+      c.position.set(...m.eye).applyQuaternion(f.viewQ).add(f.viewPos); c.quaternion.copy(f.viewQ).multiply(new Quaternion().setFromAxisAngle(Y, L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, L.pitch + (port ? 0 : m.cockpit?.tilt ?? 0))); fov = (port ? 80 : m.cockpit ? 66 : 62) * Math.min(1.2, L.zoom); near = 0.15;
     } else if (this.cam === 'asa') {
       const p = m.tips[1]; c.position.set(p[0] * 0.72, p[1] + s * 0.1, p[2] + s * 0.3).applyQuaternion(f.viewQ).add(f.viewPos); c.up.set(0, 1, 0).applyQuaternion(f.viewQ); c.quaternion.copy(f.viewQ).multiply(new Quaternion().setFromAxisAngle(Y, 0.34 + L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, -0.08 + L.pitch)); fov = port ? 80 : 64; near = 0.3;
     } else {

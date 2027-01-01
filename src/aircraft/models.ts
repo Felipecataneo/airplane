@@ -1,12 +1,15 @@
 import { AdditiveBlending, BoxGeometry, type BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, type Sprite, SRGBColorSpace, Vector2 } from 'three';
 import type { Flight } from '../sim/flight.ts';
 import type { AircraftId } from '../sim/specs.ts';
+import { type Cockpit, c172Cockpit, C172_EYE, C172_TILT } from './cockpit.ts';
 import { beacon, foil, glass, Hinged, leg, type Leg, loft, mesh, metal, mid, mirror, paint, pilot, propeller, rod, rubber, seat, type Sec, Skin, turbofan } from './kit.ts';
 
 export interface AircraftModel {
   root: Group; update(f: Flight, dt: number): void;
   eye: [number, number, number]; size: number;
   tips: [number, number, number][];   // pontas de asa (trilhas de condensação)
+  /** cabine com painel próprio: inclinação de repouso da cabeça e troca entre ver de dentro e de fora */
+  cockpit?: { tilt: number; show(inside: boolean): void };
 }
 const D = Math.PI / 180;
 
@@ -43,7 +46,7 @@ function c172(): AircraftModel {
   sk.line([[-0.42, 30], [-0.48, 128], [0.46, 128], [0.46, 30], [-0.42, 30]]); sk.line([[-1.05, 0], [-1.05, 180]]); for (const z of [2.3, 3.2, 4.1]) sk.line([[z, 0], [z, 180]], 'rgba(30,34,40,.14)'); sk.poly([[-1.9, 120], [-1.9, 135], [-1.72, 135], [-1.72, 120]], '#1c1d1f');
   sk.text('PT-VOA', 3.15, 74, 0.34, navy, 2.4);
   const body = sk.material(), white = paint(0xeef0ee), dark = paint(0x222527, { rough: 0.7 }), al = metal(0xb9bcc0, 0.28);
-  mesh(loft([{ z: -2.05, y: -0.06, w: 0.2, h: 0.2 }, { z: -1.98, y: -0.07, w: 0.36, h: 0.3, hb: 0.36, n: 2.4 }, { z: -1.6, y: -0.08, w: 0.46, h: 0.36, hb: 0.46, n: 2.6 }, { z: -1.05, y: -0.08, w: 0.52, h: 0.42, hb: 0.5, n: 2.7 }, { z: -0.8, y: -0.05, w: 0.54, h: 0.5, hb: 0.55, n: 2.8 }, { z: -0.4, y: 0.02, w: 0.55, h: 0.86, hb: 0.62, n: 3 }, { z: 0.3, y: 0.05, w: 0.55, h: 0.88, hb: 0.64, n: 3 }, { z: 1.2, y: 0.08, w: 0.5, h: 0.82, hb: 0.6, n: 2.8 }, { z: 1.8, y: 0.1, w: 0.42, h: 0.58, hb: 0.5, n: 2.5 }, { z: 2.6, y: 0.13, w: 0.33, h: 0.38, hb: 0.4 }, { z: 4.3, y: 0.17, w: 0.19, h: 0.24, hb: 0.25 }, { z: 6, y: 0.22, w: 0.05, h: 0.12, hb: 0.12 }], 36, 5), body, root);
+  const hull = mesh(loft([{ z: -2.05, y: -0.06, w: 0.2, h: 0.2 }, { z: -1.98, y: -0.07, w: 0.36, h: 0.3, hb: 0.36, n: 2.4 }, { z: -1.6, y: -0.08, w: 0.46, h: 0.36, hb: 0.46, n: 2.6 }, { z: -1.05, y: -0.08, w: 0.52, h: 0.42, hb: 0.5, n: 2.7 }, { z: -0.8, y: -0.05, w: 0.54, h: 0.5, hb: 0.55, n: 2.8 }, { z: -0.4, y: 0.02, w: 0.55, h: 0.86, hb: 0.62, n: 3 }, { z: 0.3, y: 0.05, w: 0.55, h: 0.88, hb: 0.64, n: 3 }, { z: 1.2, y: 0.08, w: 0.5, h: 0.82, hb: 0.6, n: 2.8 }, { z: 1.8, y: 0.1, w: 0.42, h: 0.58, hb: 0.5, n: 2.5 }, { z: 2.6, y: 0.13, w: 0.33, h: 0.38, hb: 0.4 }, { z: 4.3, y: 0.17, w: 0.19, h: 0.24, hb: 0.25 }, { z: 6, y: 0.22, w: 0.05, h: 0.12, hb: 0.12 }], 36, 5), body, root);
   const wing: Sec[] = [{ p: [0, 0.94, -0.52], c: 1.63, t: 0.12, tw: 0.03 }, { p: [2.65, 0.99, -0.52], c: 1.63, t: 0.12, tw: 0.03 }, { p: [5.35, 1.05, -0.3], c: 1.14, t: 0.12 }, { p: [5.5, 1.06, -0.16], c: 0.8, t: 0.08 }];
   const ws = surfaces(root, white, wing, [{ seg: 0, from: 0.22, to: 1, hx: 0.7, kind: 'flap' }, { seg: 1, from: 0, to: 0.95, hx: 0.76, kind: 'ail' }]);
   const stab: Sec[] = [{ p: [0, 0.27, 4.75], c: 1.1, t: 0.09 }, { p: [1.72, 0.27, 5.0], c: 0.78, t: 0.09 }], es = surfaces(root, white, stab, [{ seg: 0, from: 0.1, to: 0.98, hx: 0.55, kind: 'elev' }]);
@@ -54,7 +57,10 @@ function c172(): AircraftModel {
   rod([0.2, -0.5, -1.35], [0.22, -0.72, -1.22], 0.04, dark, root);
   const pr = propeller(root, -2.1, 0.95, 2, 0.19, dark, 'rgba(240,240,240,.28)', al, 0.17, 0.34); pr.group.position.y = -0.06;
   const tips: [number, number, number][] = [[-5.5, 1.06, 0.1], [5.5, 1.06, 0.1]], lt = lights(root, tips, [0, 0.3, 6.05], 0.35);
-  return { root, eye: [-0.25, 0.55, -0.35], size: 8.3, tips, update: anim(ws, es, rd, legs, [20 * D, 23 * D, 17 * D, 30 * D], (f, dt) => { pr.update(f.propRpm, dt); lt(f.time); }) };
+  // montada só quando alguém entra: o menu e o tráfego usam este mesmo modelo e não precisam dela
+  let cab: Cockpit | null = null;
+  const show = (inside: boolean) => { if (inside && !cab) root.add((cab = c172Cockpit()).group); if (cab) cab.group.visible = inside; pr.inside = inside; hull.castShadow = !inside; }; // a fuselagem é opaca: de dentro, taparia o sol das janelas
+  return { root, eye: C172_EYE, size: 8.3, tips, cockpit: { tilt: C172_TILT, show }, update: anim(ws, es, rd, legs, [20 * D, 23 * D, 17 * D, 30 * D], (f, dt) => { pr.update(f.propRpm, dt); lt(f.time); if (cab?.group.visible) cab.update(f, dt, 0); }) };
 }
 
 function a29(): AircraftModel {

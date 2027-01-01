@@ -27,18 +27,20 @@ export class Hud {
     g.restore(); g.fillStyle = '#0c1215'; g.strokeStyle = 'rgba(244,247,246,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, cy); g.lineTo(x + side * 7, cy - 6); g.lineTo(x + side * 7, cy - 12); g.lineTo(x + side * (W + 5), cy - 12); g.lineTo(x + side * (W + 5), cy + 12); g.lineTo(x + side * 7, cy + 12); g.lineTo(x + side * 7, cy + 6); g.closePath(); g.fill(); g.stroke();
   }
 
-  draw(f: Flight, o: { cockpit: boolean; fovPx: number; lookYaw: number; lookPitch: number; bug?: number | null; mark?: { x: number; y: number; off: boolean; dist: number } | null; near: { name: string; dist: number; y: number; alert: boolean; at: { x: number; y: number; off: boolean } }[]; traffic: boolean }) {
+  /** panel: o painel 3D já mostra tudo, fica só um resumo em números; analog: avião sem visor de cabeça erguida */
+  draw(f: Flight, o: { cockpit: boolean; panel: boolean; analog: boolean; fovPx: number; lookYaw: number; lookPitch: number; bug?: number | null; mark?: { x: number; y: number; off: boolean; dist: number } | null; near: { name: string; dist: number; y: number; alert: boolean; at: { x: number; y: number; off: boolean } }[]; traffic: boolean }) {
     const g = this.g, s = f.s; g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
     const port = this.h > this.w, cx = this.w / 2, sc = port ? 0.86 : Math.min(1.25, Math.max(0.88, this.h / 420)), cy = port ? this.h * 0.25 : Math.min(this.h * 0.38, 260), H = 128;
     const ias = f.ias * KT, alt = f.pos.y * FT, vs = f.vel.y * FT * 60, hdg = (f.heading * DEG + 360) % 360, ofs = port ? Math.min(118, this.w / 2 - 66) : Math.min(196, this.w * 0.23);
     // horizonte conforme só na cabine, olhando para a frente
-    if (o.cockpit && Math.abs(o.lookYaw) < 0.3 && Math.abs(o.lookPitch) < 0.3) this.ladder(f, cx - o.lookYaw * 0, this.h / 2, o.fovPx);
+    if (o.cockpit && !o.analog && Math.abs(o.lookYaw) < 0.3 && Math.abs(o.lookPitch) < 0.3) this.ladder(f, cx - o.lookYaw * 0, this.h / 2, o.fovPx);
     if (this.solidT-- <= 0) { this.solidT = 30; this.solid = [...document.querySelectorAll(SOLID)].map(e => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter(r => r.x1 > r.x0); }
     const hw = Math.min(118, this.w * 0.2), hy = port ? 78 : 22, zone = (x0: number, y0: number, x1: number, y1: number): Box => ({ x0: cx + x0 * sc, y0: cy + y0 * sc, x1: cx + x1 * sc, y1: cy + y1 * sc });
-    const busy: Box[] = [...this.solid, { x0: cx - hw, y0: hy - 14, x1: cx + hw, y1: hy + 14 }, zone(-ofs - 60, -H / 2 - 16, -ofs, H / 2 + 18), zone(ofs, -H / 2 - 16, ofs + 70, H / 2 + 18), zone(-60, -66, 60, 48)];
+    const busy: Box[] = [...this.solid, { x0: cx - hw, y0: hy - 14, x1: cx + hw, y1: hy + 14 }]; if (!o.panel) busy.push(zone(-ofs - 60, -H / 2 - 16, -ofs, H / 2 + 18), zone(ofs, -H / 2 - 16, ofs + 70, H / 2 + 18), zone(-60, -66, 60, 48));
     for (const c of o.near) this.plane(c, f, busy);
-    g.save(); g.translate(cx, cy); g.scale(sc, sc);
     const vs1 = f.vs1 * KT, vmo = Math.min(s.vne, f.flapIndex ? s.flaps[f.flapIndex].vmax : 9999) * KT;
+    if (o.panel) { this.brief(f, cx, hy, ias, alt, vs, hdg, vs1, vmo); if (o.mark) this.gate(o.mark); this.alerts(f, cx, hy + 32, ias, vmo, o.traffic); return; }
+    g.save(); g.translate(cx, cy); g.scale(sc, sc);
     this.tape(-ofs, 0, H, ias, 10, ias > 260 ? 0.9 : 1.5, -1, 20, [[0, vs1, C.red], [vs1, vs1 * 1.15, C.amber], [vmo, 2000, C.red]]);
     this.txt(String(Math.round(ias)).padStart(3, ' '), -ofs - 9, 0, 17, ias < vs1 * 1.05 && !f.onGround ? C.red : ias > vmo ? C.red : C.green, 'right'); this.txt('kt', -ofs - 27, -H / 2 - 9, 10, C.fg, 'center', 400);
     this.tape(ofs, 0, H, alt, 100, 0.13, 1, 500, []); const a = Math.round(alt / 10) * 10; this.txt(String(a), ofs + 57, 0, a > 9999 ? 15 : 17, C.green, 'right'); this.txt('ft', ofs + 27, -H / 2 - 9, 10, C.fg, 'center', 400);
@@ -55,6 +57,13 @@ export class Hud {
     if (o.bug != null) { const e = ((o.bug - hdg + 540) % 360) - 180, x = cx + Math.max(-hw + 9, Math.min(hw - 9, e * 3.1)); g.fillStyle = C.cyan; g.beginPath(); g.moveTo(x - 8, hy - 14); g.lineTo(x + 8, hy - 14); g.lineTo(x, hy - 2); g.fill(); g.fillRect(x - 1.5, hy - 14, 3, 28); }
     g.restore(); if (o.mark) this.gate(o.mark); g.fillStyle = '#0c1215'; g.beginPath(); g.roundRect(cx - 20, hy - 14, 40, 20, 4); g.fill(); this.txt(String(Math.round(hdg) % 360).padStart(3, '0'), cx, hy - 4, 14, C.green);
     this.alerts(f, cx, port ? hy + 34 : hy + 32, ias, vmo, o.traffic);
+  }
+
+  /** Resumo da cabine: num celular os ponteiros ficam pequenos. */
+  private brief(f: Flight, cx: number, y: number, ias: number, alt: number, vs: number, hdg: number, vs1: number, vmo: number) {
+    const g = this.g, W = 232; g.fillStyle = C.plate; g.beginPath(); g.roundRect(cx - W / 2, y - 13, W, 26, 6); g.fill(); const v = Math.round(Math.abs(vs) / 50) * 50;
+    const cell = (x: number, t: string, u: string, c: string) => { g.font = '700 14px "B612 Mono", monospace'; const w = g.measureText(t).width; this.txt(t, x, y, 14, c, 'left'); this.txt(u, x + w + 2, y + 1, 9, C.fg, 'left', 400); };
+    cell(cx - 108, String(Math.round(ias)).padStart(3), 'kt', (ias < vs1 * 1.05 && !f.onGround) || ias > vmo ? C.red : C.green); cell(cx - 52, String(Math.round(alt / 10) * 10).padStart(5), 'ft', C.green); cell(cx + 14, `${v ? (vs > 0 ? '+' : '−') : ' '}${v}`.padStart(5), '', C.fg); cell(cx + 72, String(Math.round(hdg) % 360).padStart(3, '0'), '°', C.cyan);
   }
 
   /** outro avião: losango, tipo, distância e diferença de altitude em centenas de pés, como no TCAS */

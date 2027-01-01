@@ -131,7 +131,7 @@ function toMenu() { sound.stop(); lesson = lessonDef = null; $('#coach').hidden 
 const CAM_NAME = { externa: 'Externa', cabine: 'Cabine', asa: 'Asa', torre: 'Solo' };
 function paintSys() {
   const f = game.flight; if (!f) return; const g = $('#gear'); g.hidden = f.s.gearFixed; g.dataset.s = f.gear > 0.99 ? 'dn' : f.gear < 0.01 ? 'up' : 'mv'; g.querySelector('b')!.textContent = f.gear > 0.99 ? 'BAIXO' : f.gear < 0.01 ? 'CIMA' : '···';
-  $('#flap-v').textContent = f.flapStep.label; $('#trim').hidden = f.assist || f.s.fbw; $('#trim-v').textContent = `${f.ctl.trim >= 0 ? '+' : '−'}${Math.abs(f.ctl.trim * 100).toFixed(0)}`; $('#brake b').textContent = f.onGround ? 'RODAS' : f.s.brakeCD ? 'AERO' : '·'; $('#cam-v').textContent = CAM_NAME[game.cam];
+  $('#flap-v').textContent = f.flapStep.label; $('#trim').hidden = f.assist || f.s.fbw; $('#trim-v').textContent = `${f.ctl.trim >= 0 ? '+' : '−'}${Math.abs(f.ctl.trim * 100).toFixed(0)}`; $('#brake b').textContent = f.onGround ? 'RODAS' : f.s.brakeCD ? 'AERO' : '·'; $('#cam-v').textContent = CAM_NAME[game.cam]; document.body.dataset.cam = game.cam;
 }
 input.onAction = a => {
   const f = game?.flight; if (a === 'menu') return toMenu(); if (!f || state === 'menu' || state === 'loading') return;
@@ -165,7 +165,7 @@ function loop(now: number) {
   if (lesson && state === 'fly') { const g = lesson.gate; lesson.update(dt); if (g !== lesson.gate) { game.markGate(lesson.gate); sound.chime(); } if (lesson.finished) lessonDone(); else if (!f.crashed) paintCoach(); }
   const near = (game.traffic?.contacts ?? []).slice(0, 3).map(c => ({ ...c, at: game.project(c.x, c.y, c.z) }));
   const gt = state === 'fly' ? lesson?.gates[lesson.gate] : undefined;
-  hud.draw(f, { near, traffic: !!game.traffic?.alert, bug: lesson?.target, mark: gt && { ...game.project(gt.x, gt.y, gt.z), dist: f.pos.distanceTo(gt) }, cockpit: game.cam === 'cabine', fovPx: innerHeight / 2 / Math.tan((game.camera.fov * Math.PI) / 360), lookYaw: input.look.yaw, lookPitch: input.look.pitch }); if (n % 3 === 0) hud.drawMap(f, game.data!, game.traffic?.contacts ?? []); if (n % 6 === 0) paintSys();
+  hud.draw(f, { near, traffic: !!game.traffic?.alert, bug: lesson?.target, mark: gt && { ...game.project(gt.x, gt.y, gt.z), dist: f.pos.distanceTo(gt) }, cockpit: game.cam === 'cabine', panel: game.panel && !lesson, analog: !!game.model?.cockpit, fovPx: innerHeight / 2 / Math.tan((game.camera.fov * Math.PI) / 360), lookYaw: input.look.yaw, lookPitch: input.look.pitch }); if (n % 3 === 0) hud.drawMap(f, game.data!, game.traffic?.contacts ?? []); if (n % 6 === 0) paintSys();
   if (tipT > 0 && !paused && (tipT -= dt) <= 0) $('#tip').classList.remove('show');
   if (!lesson && f.onGround && f.touchdown && !stopped && f.vel.length() < 0.6) landed(); if (f.onGround === false && f.agl > 60) stopped = false;
   if (f.crashed && state === 'fly') { endT += dt; if (endT > 1.1) { endT = 0; showEnd(f.crashed, `${advice(f)} No impacto: ${Math.round(f.ias / 0.5144)} nós, descendo a ${Math.max(0, Math.round(-f.vel.y * 196.85))} pés por minuto.`); } } else if (!f.crashed) endT = 0;
