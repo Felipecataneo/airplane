@@ -54,6 +54,10 @@ export class Flight {
   touchdown: { sink: number; speed: number; t: number } | null = null;
   time = 0;
 
+  /** pose para desenhar: interpolada entre os dois últimos passos. A física anda em passos de 5 ms e o quadro quase nunca cai num múltiplo exato. */
+  readonly viewPos = new Vector3(); readonly viewQ = new Quaternion();
+  private readonly pos0 = new Vector3(); private readonly q0 = new Quaternion();
+
   private acc = 0; private airborneT = 0;
   private gammaHold: number | null = null; private hdgHold: number | null = null; private neutralT = 1; private bankHold: number | null = null;
   private gust = [0, 0, 0, 0]; private seed = 12345;
@@ -147,7 +151,7 @@ export class Flight {
     this.setAttitude(heading, gamma + al, 0);
     this.vel.set(Math.sin(heading) * Math.cos(gamma), Math.sin(gamma), -Math.cos(heading) * Math.cos(gamma)).multiplyScalar(V).add(this.weather.wind);
     this.agl = this.pos.y - this.world.height(this.pos.x, this.pos.z); this.tas = V; this.ias = V * Math.sqrt(rho / 1.225); this.alpha = al;
-    this.p = this.qr = this.r = 0; this.gammaHold = gamma; this.neutralT = 1; this.bankHold = 0; this.airborneT = 10;
+    this.p = this.qr = this.r = 0; this.gammaHold = gamma; this.neutralT = 1; this.bankHold = 0; this.airborneT = 10; this.snapView();
     return { alpha: al, throttle: hi };
   }
 
@@ -157,14 +161,18 @@ export class Flight {
     this.pos.set(x, this.world.height(x, z) - h - 0.1, z);
     this.vel.set(0, 0, 0); this.p = this.qr = this.r = 0; this.setAttitude(heading, 0, 0);
     this.gearDown = true; this.gear = 1; this.parked = true; this.onGround = true; this.airborneT = 0; this.ctl.throttle = 0; this.n1 = 0;
-    this.ctl.trim = clamp(-(this.s.Cm0 + this.s.Cma * 0.07) / this.s.Cmde, -1, 1);
+    this.ctl.trim = clamp(-(this.s.Cm0 + this.s.Cma * 0.07) / this.s.Cmde, -1, 1); this.snapView();
   }
 
   update(dt: number) {
     if (this.crashed) return;
     this.acc = Math.min(this.acc + dt, 0.1);
-    while (this.acc >= DT && !this.crashed) { this.step(DT); this.acc -= DT; }
+    while (this.acc >= DT && !this.crashed) { this.pos0.copy(this.pos); this.q0.copy(this.q); this.step(DT); this.acc -= DT; }
+    if (this.crashed) { this.snapView(); return; }
+    const k = this.acc / DT; this.viewPos.lerpVectors(this.pos0, this.pos, k); this.viewQ.slerpQuaternions(this.q0, this.q, k);
   }
+  /** Depois de um salto de posição não há de onde interpolar. */
+  snapView() { this.pos0.copy(this.pos); this.q0.copy(this.q); this.viewPos.copy(this.pos); this.viewQ.copy(this.q); }
 
   private rnd() { this.seed = (this.seed * 1103515245 + 12345) & 0x7fffffff; return this.seed / 0x3fffffff - 1; }
 

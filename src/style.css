@@ -63,3 +63,6 @@ body:not([data-state=fly]) #coach { display: none; } body[data-lesson] #tip { di
   #throttle { height: min(32vh, 250px); } #map { left: var(--l); top: calc(var(--t) + 74px); display: none; } #sys { right: var(--r); left: calc(var(--l) + 74px); bottom: calc(var(--b) + clamp(140px, 40vh, 176px) + 12px); flex-wrap: wrap; justify-content: flex-end; } #rudder { width: calc(100vw - var(--l) - var(--r) - 74px - 176px - 12px); min-width: 0; } #coach { bottom: 46vh; max-width: 90vw; } #tip { bottom: 44vh; max-width: 88vw; width: max-content; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* medidor (?debug) */
+#perf { position: fixed; left: calc(var(--l) + 74px); top: calc(var(--t) + 102px); z-index: 5; width: 112px; padding: 5px 6px; border-radius: 8px; background: rgba(8, 14, 18, .8); } #perf pre { font: 400 9.5px/1.35 "B612 Mono", monospace; white-space: pre-wrap; max-height: 104px; overflow: hidden; } #perf button { width: 100%; min-height: 30px; margin-top: 4px; border-radius: 6px; border: 1px solid var(--line); font-size: 11px; } body[data-state=menu] #perf { display: none; }

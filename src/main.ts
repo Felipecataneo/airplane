@@ -7,6 +7,7 @@ import { SCENE_ORDER, SCENES, type SceneId } from './world/scenes.ts';
 import { advice, LESSONS, LessonRun, words, type Hint, type Lesson } from './lessons.ts';
 import { Input, type InputMode } from './ui/input.ts';
 import { Hud } from './ui/hud.ts';
+import { Perf } from './ui/perf.ts';
 import { Sound } from './audio.ts';
 import { canPrompt, canStore, download, install, installed, isApple, remove, saved, sceneBytes, startPwa } from './offline.ts';
 
@@ -99,7 +100,7 @@ async function fly(l: Lesson | null = null) {
 let stopped = false;
 function begin() {
   const f = game.flight!; input.mode = prefs.mode; input.invert = prefs.invert; input.reset(f.ctl.throttle); stopped = false; paintSys(); sound.start(f); setState('fly'); hud.resize();
-  lesson = lessonDef && new LessonRun(lessonDef, f, game.strip(), words(prefs.mode === 'inclinar' ? 'inclinar' : game.mobile ? 'toque' : 'teclado', prefs.invert)); game.setGates(lesson?.gates ?? []); game.markGate(0); document.body.toggleAttribute('data-lesson', !!lesson); shown = ''; $('#coach').hidden = !lesson; hint(null); paintCoach();
+  lesson = lessonDef && new LessonRun(lessonDef, f, game.strip(), words(input.padOn ? 'controle' : prefs.mode === 'inclinar' ? 'inclinar' : game.mobile ? 'toque' : 'teclado', prefs.invert)); game.setGates(lesson?.gates ?? []); game.markGate(0); document.body.toggleAttribute('data-lesson', !!lesson); shown = ''; $('#coach').hidden = !lesson; hint(null); paintCoach();
   if (!lesson) toast(prefs.start === 'pista' ? `Leve a potência a 100% e puxe o manche aos ${kt(f.s.vr)} kt` : prefs.start === 'final' ? `Pista à frente. Mantenha ${kt(f.s.vref)} kt até cruzar a cabeceira` : 'Voo livre', 7);
 }
 
@@ -153,14 +154,14 @@ function landed() {
 }
 
 // ---------- laço ----------
-let last = 0, n = 0, endT = 0; const drag = { yaw: 0, pitch: 0 };
+let perf: Perf | null = null; let last = 0, n = 0, endT = 0; const drag = { yaw: 0, pitch: 0 };
 function loop(now: number) {
   requestAnimationFrame(loop); const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now; n++;
   if (state === 'menu') {
-    drag.yaw = input.look.yaw; drag.pitch = input.look.pitch; const port = innerHeight > innerWidth; game.renderPreview(dt, port ? 0 : innerWidth * 0.17, port ? innerHeight * 0.235 : innerHeight * 0.04, drag.yaw, drag.pitch); return;
+    drag.yaw = input.look.yaw; drag.pitch = input.look.pitch; const box = (s: string) => $(s).getBoundingClientRect(), plan = box('#plan'), port = plan.top > innerHeight * 0.3; game.renderPreview(dt, { x0: 8, y0: box('#p-spec').bottom + 6, x1: port ? innerWidth - 8 : plan.left - 8, y1: box('#p-list').top - 6 }, drag.yaw, drag.pitch); return;
   }
-  const f = game.flight; if (state === 'loading' || !f) return; const paused = state === 'pause';
-  if (!paused) input.apply(f, dt); game.update(dt, paused, input.look); sound.update(f, game.cam === 'cabine', paused);
+  const f = game.flight; if (state === 'loading' || !f) return; input.poll(dt, state === 'fly'); if (game.flight !== f) return; const paused = state === 'pause', t0 = performance.now();
+  if (!paused) input.apply(f, dt); game.update(dt, paused, input.look); perf?.frame(now, performance.now() - t0, game); sound.update(f, game.cam === 'cabine', paused);
   if (lesson && state === 'fly') { const g = lesson.gate; lesson.update(dt); if (g !== lesson.gate) { game.markGate(lesson.gate); sound.chime(); } if (lesson.finished) lessonDone(); else if (!f.crashed) paintCoach(); }
   const near = (game.traffic?.contacts ?? []).slice(0, 3).map(c => ({ ...c, at: game.project(c.x, c.y, c.z) }));
   const gt = state === 'fly' ? lesson?.gates[lesson.gate] : undefined;
@@ -176,6 +177,7 @@ async function boot() {
   buildMenu(); paintMenu(); startPwa(paintInstall); document.querySelector('#scenes [aria-checked=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); hud.resize(); addEventListener('resize', () => hud.resize()); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); requestAnimationFrame(loop);
   // modo de teste: /?fly&aircraft=gripen&scene=alps&start=ar&time=tarde
   const q = new URLSearchParams(location.search); if (q.has('fly')) { for (const k of ['aircraft', 'scene', 'start', 'time', 'weather'] as const) if (q.get(k)) (prefs as unknown as Record<string, string>)[k] = q.get(k)!; if (q.get('airport')) prefs.airport = +q.get('airport')!; if (q.get('cam')) game.cam = q.get('cam') as typeof game.cam; paintMenu(); void fly(); }
+  if (q.has('debug')) { perf = new Perf(); document.body.append(perf.el); }
   if (import.meta.env.DEV || q.has('debug')) (window as unknown as Record<string, unknown>).__g = { game, input, prefs, state: () => state, lesson: () => lesson };
 }
 void boot();

@@ -130,3 +130,11 @@ test('pista de Lukla (527 m, descendo, a 2.845 m): todos decolam, menos o E195',
 test('corrida de decolagem informada no menu confere com a física', () => {
   for (const id of AIRCRAFT_ORDER) { const s = SPECS[id], f = new Flight(s, flat); f.setFlaps(1); f.flap = 1; f.placeOnGround(0, 0, 0); f.ctl.throttle = 1; let d = 0; while (f.time < 60 && f.agl < 8) { f.ctl.pitch = f.ias > s.vr * 0.98 ? 0.35 : 0; f.update(0.02); if (f.onGround) d = -f.pos.z; } within(d / s.run, 0.85, 1.15, `${id} corrida medida/informada`); }
 });
+
+test('movimento desenhado é uniforme em qualquer taxa de quadros', () => {
+  for (const hz of [50, 60, 90, 120, 144]) {
+    const f = mk('f22', 500); f.trimAt(200, 0, 0); const d: number[] = [];
+    for (let i = 0; i < hz * 2; i++) { const z = f.viewPos.z; f.update(1 / hz); d.push(Math.abs(f.viewPos.z - z)); }
+    const v = d.slice(5), lo = Math.min(...v), hi = Math.max(...v); assert.ok((hi - lo) / hi < 0.02, `${hz} Hz: de ${lo.toFixed(3)} a ${hi.toFixed(3)} m por quadro`);
+  }
+});

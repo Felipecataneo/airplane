@@ -64,8 +64,9 @@ export class Game {
     if (this.pvId !== key) { if (this.pv) { this.pvGrp.remove(this.pv.root); disposeTree(this.pv.root); } this.pvId = key; this.pv = buildAircraft(id); this.pvGrp.add(this.pv.root); const s = SPECS[id], f = new Flight(s, { height: () => 0, isWater: () => false, obstacle: () => -Infinity }); f.placeOnGround(0, 0, 0); for (let i = 0; i < 400; i++) f.step(1 / 200); f.propRpm = 0; this.pvGrp.position.y = f.pos.y; this.pv.update(f, 0); }
     this.preview.add(this.pvGrp, this.pvGround); this.pvGround.material.color.setRGB(0.17 + g[0] * 0.5, 0.165 + g[1] * 0.5, 0.155 + g[2] * 0.5); this.light(this.preview, time, def.latitude, [0.12, 0.12, 0.12]);
   }
-  renderPreview(dt: number, offX: number, offY: number, dragYaw: number, dragPitch: number) {
-    if (!this.pv) return; this.pvT += dt * 0.09; const s = this.pv.size, port = innerHeight > innerWidth, a = this.pvT + dragYaw, d = s * (port ? 2.7 : 1.45), c = this.camera; atmo.uTime.value += dt;
+  /** Enquadra o avião dentro da área livre do menu (px), seja qual for a tela. */
+  renderPreview(dt: number, area: { x0: number; y0: number; x1: number; y1: number }, dragYaw: number, dragPitch: number) {
+    if (!this.pv) return; this.pvT += dt * 0.09; const s = this.pv.size, a = this.pvT + dragYaw, c = this.camera, aw = Math.max(80, area.x1 - area.x0), ah = Math.max(60, area.y1 - area.y0), pxm = innerHeight / (2 * Math.tan(17 * Math.PI / 180)), d = s * Math.max(1.2, 0.5 + pxm * Math.max(0.88 / aw, 0.34 / ah)), offX = innerWidth / 2 - (area.x0 + area.x1) / 2, offY = innerHeight / 2 - (area.y0 + area.y1) / 2; atmo.uTime.value += dt;
     c.position.set(Math.sin(a) * d, s * 0.16 + 0.8 + Math.max(-0.1, dragPitch) * s * 0.9, -Math.cos(a) * d); c.near = 0.1; c.fov = 34; c.up.set(0, 1, 0); c.lookAt(0, this.pvGrp.position.y * 0.75, 0); c.setViewOffset(innerWidth, innerHeight, offX, offY, innerWidth, innerHeight); this.sunShadow(this.pvGrp.position, s); this.renderer.render(this.preview, c);
   }
   private sunShadow(p: Vector3, size: number) { const s = this.sun, c = s.shadow.camera, r = size * 0.72; s.position.copy(p).addScaledVector(atmo.uSunDir.value, size * 2.5); s.target.position.copy(p); s.target.updateMatrixWorld(); if (c.right !== r) { c.left = c.bottom = -r; c.right = c.top = r; c.near = size * 0.8; c.far = size * 5; c.updateProjectionMatrix(); } }
@@ -98,14 +99,14 @@ export class Game {
       const clear = (q: number) => { for (let k = 300; k <= q; k += 100) if (el + (k + aim) * Math.tan(g) - d.terrain(thr[0] - dx * k, thr[1] - dz * k) < 45 * Math.min(1, k / 900)) return false; return true; }; while (D > 1500 && !clear(D)) D -= 200;
       f.pos.set(thr[0] - dx * D, el + (D + aim) * Math.tan(g) + 3, thr[1] - dz * D); f.trimAt(f.s.vref * 1.06 + w.wind * 0.4, hdg, -g); }
     else { const q = d.def.free, fast = SPECS[s.aircraft].cruise > 130; f.gearDown = f.s.gearFixed; f.pos.set(q.x, Math.max(s.alt ?? (fast ? q.altHigh : q.alt), d.terrain(q.x, q.z) + 250), q.z); f.trimAt(f.s.cruise, q.hdg, 0); }
-    this.traffic?.clear(f.pos); this.fly.set(1e9, 0, 0); this.wasIn = null; this.cq.copy(f.q); this.shake = 0; this.trees?.update(this.camera);
+    this.traffic?.clear(f.pos); this.fly.set(1e9, 0, 0); this.wasIn = null; this.cq.copy(f.viewQ); this.shake = 0; this.trees?.update(this.camera);
   }
 
   update(dt: number, paused: boolean, look: { yaw: number; pitch: number; active: boolean; zoom: number }) {
     const f = this.flight!, m = this.model!; this.tune(dt); if (!paused) { f.update(dt); atmo.uTime.value += dt; }
-    m.root.position.copy(f.pos); m.root.quaternion.copy(f.q); m.update(f, paused ? 0 : dt); m.root.updateMatrixWorld(true);
+    m.root.position.copy(f.viewPos); m.root.quaternion.copy(f.viewQ); m.update(f, paused ? 0 : dt); m.root.updateMatrixWorld(true);
     if (!look.active) { const k = damp(this.cam === 'cabine' ? 2.5 : 0.8, dt); look.yaw = Math.atan2(Math.sin(look.yaw), Math.cos(look.yaw)); if (!paused && (f.tas > 15 || this.cam === 'cabine')) { look.yaw -= look.yaw * k; look.pitch -= look.pitch * k; } }
-    this.lookState = look; this.place(dt, false); this.groundShadow(f); this.sunShadow(f.pos, m.size);
+    this.lookState = look; this.place(dt, false); this.groundShadow(f); this.sunShadow(f.viewPos, m.size);
     this.terrain!.update(this.camera); this.clouds!.update(this.camera, dt); this.buildings?.update(this.camera); this.airports!.update(this.camera); this.trees!.update(this.camera); this.traffic?.update(paused ? 0 : dt, f, this.camera.position); this.renderer.render(this.scene, this.camera);
   }
 
@@ -133,18 +134,18 @@ export class Game {
     const inside = this.cam === 'cabine'; if (this.wasIn !== inside) { this.wasIn = inside; m.root.traverse(o => { if (o.userData.pilot || (o.userData.outside && o.parent === m.root)) o.visible = !inside; }); }
     if (!f.crashed) this.shake = Math.min(1, (f.stall > 0.3 && !f.onGround ? 0.5 : 0) + (f.onGround ? Math.min(0.35, f.tas / 200) : 0) + Math.max(0, f.nz - 5) * 0.06); const sh = this.shake * (inside ? 0.012 : 0.02), t = f.time;
     if (this.cam === 'externa') {
-      this.cq.slerp(f.q, snap ? 1 : damp(f.onGround ? 6 : 4.2, dt)); const d = s * (port ? 1.8 : 1.2) * L.zoom + 2 + Math.min(4, f.tas * 0.012) * (s / 12), q = this.cq.clone(), fw = new Vector3(0, 0, -1).applyQuaternion(q), flat = Math.atan2(fw.x, -fw.z);
+      this.cq.slerp(f.viewQ, snap ? 1 : damp(f.onGround ? 6 : 4.2, dt)); const d = s * (port ? 1.8 : 1.2) * L.zoom + 2 + Math.min(4, f.tas * 0.012) * (s / 12), q = this.cq.clone(), fw = new Vector3(0, 0, -1).applyQuaternion(q), flat = Math.atan2(fw.x, -fw.z);
       // câmera acompanha o avião, mas rola só em parte: mantém a noção de horizonte
       const lv = new Quaternion().setFromAxisAngle(Y, -flat).multiply(new Quaternion().setFromAxisAngle(X, Math.asin(Math.max(-1, Math.min(1, fw.y))))); const up = new Vector3(0, 1, 0).applyQuaternion(q); if (up.y > 0.15) q.slerp(lv, 0.62 * Math.min(1, (up.y - 0.15) * 2));
-      const o = new Vector3(0, s * 0.27 + 0.6, d).applyAxisAngle(X, -L.pitch).applyAxisAngle(Y, L.yaw).applyQuaternion(q); this.camPos.copy(f.pos).add(o); const g = this.data!.height(this.camPos.x, this.camPos.z) + Math.min(1.6, s * 0.12); if (this.camPos.y < g) this.camPos.y = g;
-      c.position.copy(this.camPos); c.up.copy(new Vector3(0, 1, 0).applyQuaternion(q)); c.lookAt(new Vector3(0, s * (port ? 0.1 : 0.2), -s * 0.5 * Math.cos(L.yaw)).applyQuaternion(q).add(f.pos)); fov += Math.min(8, f.tas * 0.02); near = Math.min(3, d * 0.25);
+      const o = new Vector3(0, s * 0.27 + 0.6, d).applyAxisAngle(X, -L.pitch).applyAxisAngle(Y, L.yaw).applyQuaternion(q); this.camPos.copy(f.viewPos).add(o); const g = this.data!.height(this.camPos.x, this.camPos.z) + Math.min(1.6, s * 0.12); if (this.camPos.y < g) this.camPos.y = g;
+      c.position.copy(this.camPos); c.up.copy(new Vector3(0, 1, 0).applyQuaternion(q)); c.lookAt(new Vector3(0, s * (port ? 0.1 : 0.2), -s * 0.5 * Math.cos(L.yaw)).applyQuaternion(q).add(f.viewPos)); fov += Math.min(8, f.tas * 0.02); near = Math.min(3, d * 0.25);
     } else if (inside) {
-      c.position.set(...m.eye).applyQuaternion(f.q).add(f.pos); c.quaternion.copy(f.q).multiply(new Quaternion().setFromAxisAngle(Y, L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, L.pitch)); fov = (port ? 80 : 62) * Math.min(1.2, L.zoom); near = 0.18;
+      c.position.set(...m.eye).applyQuaternion(f.viewQ).add(f.viewPos); c.quaternion.copy(f.viewQ).multiply(new Quaternion().setFromAxisAngle(Y, L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, L.pitch)); fov = (port ? 80 : 62) * Math.min(1.2, L.zoom); near = 0.18;
     } else if (this.cam === 'asa') {
-      const p = m.tips[1]; c.position.set(p[0] * 0.72, p[1] + s * 0.1, p[2] + s * 0.3).applyQuaternion(f.q).add(f.pos); c.up.set(0, 1, 0).applyQuaternion(f.q); c.quaternion.copy(f.q).multiply(new Quaternion().setFromAxisAngle(Y, 0.34 + L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, -0.08 + L.pitch)); fov = port ? 80 : 64; near = 0.3;
+      const p = m.tips[1]; c.position.set(p[0] * 0.72, p[1] + s * 0.1, p[2] + s * 0.3).applyQuaternion(f.viewQ).add(f.viewPos); c.up.set(0, 1, 0).applyQuaternion(f.viewQ); c.quaternion.copy(f.viewQ).multiply(new Quaternion().setFromAxisAngle(Y, 0.34 + L.yaw)).multiply(new Quaternion().setFromAxisAngle(X, -0.08 + L.pitch)); fov = port ? 80 : 64; near = 0.3;
     } else {
-      const dist = this.fly.distanceTo(f.pos), far = Math.max(260, f.tas * 5.5); if (dist > far) { const v = f.tas > 5 ? f.vel.clone().normalize() : new Vector3(0, 0, -1).applyQuaternion(f.q); const side = new Vector3().crossVectors(v, Y).normalize(); this.fly.copy(f.pos).addScaledVector(v, far * 0.72).addScaledVector(side, s * 2.2 * (Math.sin(t) > 0 ? 1 : -1)); this.fly.y += s * 0.2; this.fly.y = Math.max(this.fly.y, this.data!.height(this.fly.x, this.fly.z) + 2.5, this.data!.obstacle(this.fly.x, this.fly.z) + 3); }
-      c.position.copy(this.fly); c.up.set(0, 1, 0); c.lookAt(f.pos); const dd = c.position.distanceTo(f.pos); fov = Math.max(5, Math.min(62, (Math.atan((s * 1.35) / dd) * 2 * 57.3) * (port ? 1.7 : 1))) * L.zoom; near = Math.max(0.5, Math.min(4, dd * 0.1));
+      const dist = this.fly.distanceTo(f.viewPos), far = Math.max(260, f.tas * 5.5); if (dist > far) { const v = f.tas > 5 ? f.vel.clone().normalize() : new Vector3(0, 0, -1).applyQuaternion(f.viewQ); const side = new Vector3().crossVectors(v, Y).normalize(); this.fly.copy(f.viewPos).addScaledVector(v, far * 0.72).addScaledVector(side, s * 2.2 * (Math.sin(t) > 0 ? 1 : -1)); this.fly.y += s * 0.2; this.fly.y = Math.max(this.fly.y, this.data!.height(this.fly.x, this.fly.z) + 2.5, this.data!.obstacle(this.fly.x, this.fly.z) + 3); }
+      c.position.copy(this.fly); c.up.set(0, 1, 0); c.lookAt(f.viewPos); const dd = c.position.distanceTo(f.viewPos); fov = Math.max(5, Math.min(62, (Math.atan((s * 1.35) / dd) * 2 * 57.3) * (port ? 1.7 : 1))) * L.zoom; near = Math.max(0.5, Math.min(4, dd * 0.1));
     }
     if (sh) { c.position.x += Math.sin(t * 71) * sh * s * 0.1; c.position.y += Math.sin(t * 93 + 1) * sh * s * 0.1; }
     c.fov = Math.min(95, fov); c.near = near; c.updateProjectionMatrix(); c.updateMatrixWorld();
@@ -152,7 +153,7 @@ export class Game {
 
   /** Sombra do avião projetada no plano do chão. */
   private groundShadow(f: Flight) {
-    const L = atmo.uSunDir.value, d = this.data!, k = Math.min(f.agl, 400) / Math.max(L.y, 0.08), gx = f.pos.x - L.x * k, gz = f.pos.z - L.z * k, h = d.height(gx, gz), e = this.model!.size * 0.4; const on = f.agl < 260 && f.agl / Math.max(L.y, 0.08) < 900; this.shadowGrp.visible = on; if (!on) return;
+    const L = atmo.uSunDir.value, d = this.data!, k = Math.min(f.agl, 400) / Math.max(L.y, 0.08), gx = f.viewPos.x - L.x * k, gz = f.viewPos.z - L.z * k, h = d.height(gx, gz), e = this.model!.size * 0.4; const on = f.agl < 260 && f.agl / Math.max(L.y, 0.08) < 900; this.shadowGrp.visible = on; if (!on) return;
     const n = new Vector3(d.height(gx - e, gz) - d.height(gx + e, gz), 2 * e, d.height(gx, gz - e) - d.height(gx, gz + e)).normalize(), D = n.x * gx + n.y * (h + 0.05) + n.z * gz, nl = n.dot(L); if (nl < 0.03) { this.shadowGrp.visible = false; return; }
     const P = new Matrix4().set(1 - L.x * n.x / nl, -L.x * n.y / nl, -L.x * n.z / nl, L.x * D / nl, -L.y * n.x / nl, 1 - L.y * n.y / nl, -L.y * n.z / nl, L.y * D / nl, -L.z * n.x / nl, -L.z * n.y / nl, 1 - L.z * n.z / nl, L.z * D / nl, 0, 0, 0, 1);
     this.shadowMat.opacity = 0.56 * Math.max(0, 1 - f.agl / 260); for (const s of this.shadow) { let v = true; for (let o = s.src as Mesh['parent']; o && v; o = o.parent) v = o.visible; s.m.visible = v; if (v) s.m.matrixWorld.multiplyMatrices(P, s.src.matrixWorld); }

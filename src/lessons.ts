@@ -10,13 +10,15 @@ export interface Gate { x: number; y: number; z: number; dx: number; dz: number;
 export interface Words { pull: string; push: string; left: string; right: string; release: string }
 export interface Hint { el: 'throttle' | 'stick' | 'flaps' | 'brake'; dir?: 'up' | 'down' | 'left' | 'right' }
 
-export const WORDS: Record<'toque' | 'inclinar' | 'teclado', Words> = {
+export const WORDS: Record<'toque' | 'inclinar' | 'teclado' | 'controle', Words> = {
+  controle: { pull: 'puxe o direcional esquerdo para baixo', push: 'empurre o direcional esquerdo para cima', left: 'leve o direcional para a esquerda', right: 'leve o direcional para a direita', release: 'solte o direcional' },
   toque: { pull: 'arraste o manche para baixo', push: 'arraste o manche para cima', left: 'arraste o manche para a esquerda', right: 'arraste o manche para a direita', release: 'solte o manche' },
   inclinar: { pull: 'incline a tela para você', push: 'incline a tela para longe', left: 'gire o celular para a esquerda', right: 'gire o celular para a direita', release: 'volte o celular ao centro' },
   teclado: { pull: 'use a seta para baixo', push: 'use a seta para cima', left: 'use a seta para a esquerda', right: 'use a seta para a direita', release: 'solte as setas' },
 };
 /** Formas curtas, para as correções no meio do voo. */
 const SHORT: typeof WORDS = {
+  controle: { pull: 'direcional para baixo', push: 'direcional para cima', left: 'direcional à esquerda', right: 'direcional à direita', release: 'solte o direcional' },
   toque: { pull: 'manche para baixo', push: 'manche para cima', left: 'manche à esquerda', right: 'manche à direita', release: 'solte o manche' },
   inclinar: { pull: 'tela para você', push: 'tela para longe', left: 'gire à esquerda', right: 'gire à direita', release: 'celular ao centro' },
   teclado: { pull: 'seta para baixo', push: 'seta para cima', left: 'seta para a esquerda', right: 'seta para a direita', release: 'solte as setas' },

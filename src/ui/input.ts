@@ -1,6 +1,8 @@
 import type { Flight } from '../sim/flight.ts';
 
 export type InputMode = 'toque' | 'inclinar';
+/** controle no layout padrão: A freio, B trem, X/Y flape, direcional compensa, View câmera, Menu pausa */
+const PAD: Record<number, string> = { 1: 'gear', 2: 'flap-', 3: 'flap+', 8: 'camera', 9: 'pause', 12: 'trim-', 13: 'trim+' };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 
@@ -12,6 +14,8 @@ export class Input {
   onAction: (a: string) => void = () => {};
   private stick = { x: 0, y: 0, id: -1 }; private rud = { v: 0, id: -1 }; private keys = new Set<string>();
   private kx = 0; private ky = 0; private kr = 0;
+  /** há um controle em uso (o último comando veio dele) */
+  padOn = false; private pad = { x: 0, y: 0, yaw: 0, brake: false, held: new Set<number>() };
   private tilt = { x: 0, y: 0, t0: null as number | null, raw: 0, ok: false };
 
   constructor() {
@@ -72,6 +76,21 @@ export class Input {
     const up = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; el.classList.remove('held'); if (kind === 'stick') this.stick.x = this.stick.y = 0; if (kind === 'rudder') this.rud.v = 0; this.paint(); };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   }
+  /** Lê o controle. Chamado a cada quadro, inclusive na pausa, para o botão Menu também retomar o voo. */
+  poll(dt: number, flying: boolean) {
+    const g = [...(navigator.getGamepads?.() ?? [])].find(p => p?.connected && p.mapping === 'standard'), p = this.pad; if (!g) { if (this.padOn) { this.padOn = false; p.x = p.y = p.yaw = 0; p.brake = false; p.held.clear(); } return; }
+    const ax = (i: number) => { const v = g.axes[i] ?? 0, a = Math.abs(v); return a < 0.1 ? 0 : Math.sign(v) * (a - 0.1) / 0.9; }, bt = (i: number) => g.buttons[i]?.value ?? 0;
+    p.x = ax(0); p.y = ax(1); p.yaw = (bt(5) > 0.5 ? 1 : 0) - (bt(4) > 0.5 ? 1 : 0); p.brake = bt(0) > 0.5;
+    const th = bt(7) - bt(6), lx = ax(2), ly = ax(3);
+    if (flying) {
+      if (Math.abs(th) > 0.05) { this.throttle = clamp(this.throttle + th * dt * 0.7, 0, 1); this.paint(); }
+      if (lx || ly) { this.look.active = this.padLook = true; this.look.yaw -= lx * dt * 2.4; this.look.pitch = clamp(this.look.pitch - ly * dt * 1.6, -1.2, 1.35); } else if (this.padLook) this.look.active = this.padLook = false;
+    }
+    if (p.x || p.y || th || g.buttons.some(b => b.pressed)) this.padOn = true;
+    for (const [k, a] of Object.entries(PAD)) { const i = +k, on = bt(i) > 0.5; if (on && !p.held.has(i)) { p.held.add(i); this.onAction(a); } else if (!on) p.held.delete(i); }
+  }
+  private padLook = false;
+
   private paint() {
     $('#stick i').style.transform = `translate(${this.stick.x * 66}%, ${this.stick.y * 66}%)`;
     $('#rudder i').style.transform = `translateX(${this.rud.v * 100}%)`;
@@ -83,8 +102,8 @@ export class Input {
     this.kx = to(this.kx, k('arrowright', 'd') - k('arrowleft', 'a'), 3.2); this.ky = to(this.ky, k('arrowdown', 's') - k('arrowup', 'w'), 3.2); this.kr = to(this.kr, k('e') - k('q'), 3);
     const th = k('shift', '+', '=') - k('control', '-'); if (th) { this.throttle = clamp(this.throttle + th * dt * 0.55, 0, 1); this.paint(); }
     const tilt = this.mode === 'inclinar' && this.stick.x === 0 && this.stick.y === 0;
-    let x = this.stick.x + this.kx, y = this.stick.y + this.ky; if (tilt) { x += this.tilt.x; y += this.tilt.y; }
-    f.ctl.roll = clamp(x, -1, 1); f.ctl.pitch = clamp(this.invert ? -y : y, -1, 1); f.ctl.yaw = clamp(this.rud.v + this.kr, -1, 1);
-    f.ctl.throttle = this.throttle; f.ctl.brake = this.brake || k('b', ' ') > 0;
+    let x = this.stick.x + this.kx + this.pad.x, y = this.stick.y + this.ky + this.pad.y; if (tilt) { x += this.tilt.x; y += this.tilt.y; }
+    f.ctl.roll = clamp(x, -1, 1); f.ctl.pitch = clamp(this.invert ? -y : y, -1, 1); f.ctl.yaw = clamp(this.rud.v + this.kr + this.pad.yaw, -1, 1);
+    f.ctl.throttle = this.throttle; f.ctl.brake = this.brake || this.pad.brake || k('b', ' ') > 0;
   }
 }

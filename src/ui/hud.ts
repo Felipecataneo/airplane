@@ -5,10 +5,16 @@ const KT = 1.94384, FT = 3.28084, DEG = 180 / Math.PI;
 // Cores com o significado usado em painéis reais: verde = valor atual, ciano = referência, âmbar = atenção, vermelho = perigo
 const C = { fg: '#f4f7f6', green: '#4fe38a', cyan: '#63d6ee', amber: '#ffb52e', red: '#ff5147', plate: 'rgba(14,20,24,.46)' };
 
+interface Box { x0: number; y0: number; x1: number; y1: number }
+const hit = (a: Box, b: Box) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+/** comandos na tela: nenhum rótulo do mundo pode passar por cima deles */
+const SOLID = '#map, #throttle, #rudder, #sys > :not([hidden]), #stick, #top';
+
 export class Hud {
+  private solid: Box[] = []; private solidT = 0;
   private readonly g: CanvasRenderingContext2D; private w = 0; private h = 0; private dpr = 1; private readonly cv: HTMLCanvasElement; private readonly map: HTMLCanvasElement; private readonly mg: CanvasRenderingContext2D;
   constructor(cv: HTMLCanvasElement, map: HTMLCanvasElement) { this.cv = cv; this.g = cv.getContext('2d')!; this.map = map; this.mg = map.getContext('2d')!; }
-  resize() { this.dpr = Math.min(devicePixelRatio || 1, 2); this.w = innerWidth; this.h = innerHeight; this.cv.width = this.w * this.dpr; this.cv.height = this.h * this.dpr; this.map.width = this.map.height = 96 * this.dpr; }
+  resize() { this.solidT = 0; this.dpr = Math.min(devicePixelRatio || 1, 2); this.w = innerWidth; this.h = innerHeight; this.cv.width = this.w * this.dpr; this.cv.height = this.h * this.dpr; this.map.width = this.map.height = 96 * this.dpr; }
 
   private txt(s: string, x: number, y: number, size: number, col = C.fg, al: CanvasTextAlign = 'center', w = 700) { const g = this.g; g.font = `${w} ${size}px "B612 Mono", monospace`; g.textAlign = al; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y + size * 0.06); }
 
@@ -27,7 +33,10 @@ export class Hud {
     const ias = f.ias * KT, alt = f.pos.y * FT, vs = f.vel.y * FT * 60, hdg = (f.heading * DEG + 360) % 360, ofs = port ? Math.min(118, this.w / 2 - 66) : Math.min(196, this.w * 0.23);
     // horizonte conforme só na cabine, olhando para a frente
     if (o.cockpit && Math.abs(o.lookYaw) < 0.3 && Math.abs(o.lookPitch) < 0.3) this.ladder(f, cx - o.lookYaw * 0, this.h / 2, o.fovPx);
-    for (const c of o.near) this.plane(c, f);
+    if (this.solidT-- <= 0) { this.solidT = 30; this.solid = [...document.querySelectorAll(SOLID)].map(e => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; }).filter(r => r.x1 > r.x0); }
+    const hw = Math.min(118, this.w * 0.2), hy = port ? 78 : 22, zone = (x0: number, y0: number, x1: number, y1: number): Box => ({ x0: cx + x0 * sc, y0: cy + y0 * sc, x1: cx + x1 * sc, y1: cy + y1 * sc });
+    const busy: Box[] = [...this.solid, { x0: cx - hw, y0: hy - 14, x1: cx + hw, y1: hy + 14 }, zone(-ofs - 60, -H / 2 - 16, -ofs, H / 2 + 18), zone(ofs, -H / 2 - 16, ofs + 70, H / 2 + 18), zone(-60, -66, 60, 48)];
+    for (const c of o.near) this.plane(c, f, busy);
     g.save(); g.translate(cx, cy); g.scale(sc, sc);
     const vs1 = f.vs1 * KT, vmo = Math.min(s.vne, f.flapIndex ? s.flaps[f.flapIndex].vmax : 9999) * KT;
     this.tape(-ofs, 0, H, ias, 10, ias > 260 ? 0.9 : 1.5, -1, 20, [[0, vs1, C.red], [vs1, vs1 * 1.15, C.amber], [vmo, 2000, C.red]]);
@@ -36,11 +45,12 @@ export class Hud {
     // vertical speed
     const vy = Math.max(-54, Math.min(54, -Math.sign(vs) * Math.sqrt(Math.abs(vs) / 4000) * 54)); g.strokeStyle = vs < -1500 && f.agl < 300 ? C.red : C.green; g.lineWidth = 3; g.beginPath(); g.moveTo(ofs + 66, 0); g.lineTo(ofs + 66, vy); g.stroke(); if (Math.abs(vs) > 90) this.txt(`${vs > 0 ? '+' : '−'}${Math.round(Math.abs(vs) / 50) * 50}`, ofs + 27, H / 2 + 11, 11, C.fg);
     if (f.mach > 0.45) this.txt(`M ${f.mach.toFixed(2)}`, -ofs - 27, H / 2 + 11, 11, C.fg); else if (Math.abs(f.nz - 1) > 0.4 || s.gLimit[0] > 5) this.txt(`${f.nz.toFixed(1)} g`, -ofs - 27, H / 2 + 11, 11, f.nz > s.gLimit[0] * 0.95 ? C.amber : C.fg);
-    if (f.agl < 760) this.txt(`${Math.max(0, Math.round((f.agl + Math.min(...s.gear.map(q => q.pos[1]))) * FT))} RA`, ofs - 34, H / 2 - 8, 13, C.cyan);
+    // altura sobre o chão: placa própria, logo abaixo da razão de subida
+    if (f.agl < 760) { const y = H / 2 + 30, t = `${Math.max(0, Math.round((f.agl + Math.min(...s.gear.map(q => q.pos[1]))) * FT))} RA`; g.fillStyle = C.plate; g.beginPath(); g.roundRect(ofs - 2, y - 9, 62, 18, 4); g.fill(); this.txt(t, ofs + 29, y, 12, C.cyan); }
     if (!o.cockpit) this.att(f);
     g.restore();
     // proa
-    const hy = port ? 78 : 22, hw = Math.min(118, this.w * 0.2); g.save(); g.fillStyle = C.plate; g.beginPath(); g.roundRect(cx - hw, hy - 14, hw * 2, 28, 5); g.fill(); g.clip(); g.strokeStyle = 'rgba(244,247,246,.7)'; g.lineWidth = 1.2;
+    g.save(); g.fillStyle = C.plate; g.beginPath(); g.roundRect(cx - hw, hy - 14, hw * 2, 28, 5); g.fill(); g.clip(); g.strokeStyle = 'rgba(244,247,246,.7)'; g.lineWidth = 1.2;
     for (let d = Math.floor((hdg - 50) / 10) * 10; d < hdg + 50; d += 10) { const x = cx + (d - hdg) * 3.1, q = (d + 360) % 360, M = q % 30 === 0; g.beginPath(); g.moveTo(x, hy + 14); g.lineTo(x, hy + (M ? 8 : 11)); g.stroke(); if (M) this.txt(({ 0: 'N', 90: 'L', 180: 'S', 270: 'O' } as Record<number, string>)[q] ?? String(q / 10).padStart(2, '0'), x, hy - 1, 11, 'rgba(244,247,246,.8)'); }
     if (o.bug != null) { const e = ((o.bug - hdg + 540) % 360) - 180, x = cx + Math.max(-hw + 9, Math.min(hw - 9, e * 3.1)); g.fillStyle = C.cyan; g.beginPath(); g.moveTo(x - 8, hy - 14); g.lineTo(x + 8, hy - 14); g.lineTo(x, hy - 2); g.fill(); g.fillRect(x - 1.5, hy - 14, 3, 28); }
     g.restore(); if (o.mark) this.gate(o.mark); g.fillStyle = '#0c1215'; g.beginPath(); g.roundRect(cx - 20, hy - 14, 40, 20, 4); g.fill(); this.txt(String(Math.round(hdg) % 360).padStart(3, '0'), cx, hy - 4, 14, C.green);
@@ -48,10 +58,14 @@ export class Hud {
   }
 
   /** outro avião: losango, tipo, distância e diferença de altitude em centenas de pés, como no TCAS */
-  private plane(c: { name: string; dist: number; y: number; alert: boolean; at: { x: number; y: number; off: boolean } }, f: Flight) {
-    if (c.at.off || (c.dist < 400 && !c.alert)) return; const g = this.g, { x, y } = c.at, col = c.alert ? C.amber : C.fg, r = Math.max(9, Math.min(46, 9000 / c.dist)), dh = Math.round((c.y - f.pos.y) * FT / 100); g.globalAlpha = c.alert ? 1 : 0.85; g.strokeStyle = col; g.lineWidth = c.alert ? 2.2 : 1.3;
+  private plane(c: { name: string; dist: number; y: number; alert: boolean; at: { x: number; y: number; off: boolean } }, f: Flight, busy: Box[]) {
+    if (c.at.off || (c.dist < 400 && !c.alert)) return; const g = this.g, { x, y } = c.at, col = c.alert ? C.amber : C.fg, r = Math.max(9, Math.min(46, 9000 / c.dist)), dh = Math.round((c.y - f.pos.y) * FT / 100);
+    // atrás de um instrumento ou comando o losango só atrapalha; o mapa continua mostrando o avião
+    if (busy.some(b => hit(b, { x0: x - 4, y0: y - 4, x1: x + 4, y1: y + 4 }))) return;
+    const t1 = `${c.name} ${(c.dist / 1000).toFixed(1).replace('.', ',')} km`, W = t1.length * 3.3, free = (ax: number, ay: number) => !busy.some(b => hit(b, { x0: ax - W, y0: ay - 6, x1: ax + W, y1: ay + 17 }));
+    const sh = W - r, spot = [[x, y - r - 18], [x, y + r + 8], [x - sh, y - r - 18], [x + sh, y - r - 18], [x - sh, y + r + 8], [x + sh, y + r + 8], [x + r + W + 6, y - 5], [x - r - W - 6, y - 5]].find(([a, b]) => free(a, b)); g.globalAlpha = c.alert ? 1 : 0.85; g.strokeStyle = col; g.lineWidth = c.alert ? 2.2 : 1.3;
     g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.stroke(); g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 3;
-    this.txt(`${c.name} ${(c.dist / 1000).toFixed(1).replace('.', ',')} km`, x, y - r - 18, 10.5, col); this.txt(`${dh < 0 ? '−' : '+'}${String(Math.abs(dh)).padStart(2, '0')}`, x, y - r - 7, 10.5, col); g.shadowBlur = 0; g.globalAlpha = 1;
+    if (spot) { this.txt(t1, spot[0], spot[1], 10.5, col); this.txt(`${dh < 0 ? '−' : '+'}${String(Math.abs(dh)).padStart(2, '0')}`, spot[0], spot[1] + 11, 10.5, col); } g.shadowBlur = 0; g.globalAlpha = 1;
   }
 
   /** próximo anel: cantos em volta dele, ou seta na borda quando está fora do quadro */
