@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Prédios reais (Overture Maps / OpenStreetMap, ODbL) -> caixas orientadas compactas.
 
-  pip install pyarrow shapely scipy   (além das dependências do bake.py)
-  python3 tools/bake/buildings.py rio      # rodar DEPOIS do bake.py
+  pip install pyarrow shapely pyproj scipy   (e, só para o Rio, as dependências do bake.py)
+  python3 tools/bake/buildings.py            # todos; rodar DEPOIS do bake.py
 
-Também remove do relevo da área urbana a "casca" de prédios embutida no DSM do Copernicus.
+No Rio, também remove do relevo da área urbana a "casca" de prédios embutida no DSM do Copernicus. Nos outros
+cenários as casas são baixas demais para isso, e o relevo fica como está.
+Altura: a medida, quando existe (quase só nos Alpes e no Rio); senão, estimada pela área e pelo costume do lugar.
 Saída: public/scenes/<id>/buildings.bin = gzip de N registros
   uint16 x, uint16 y (fração do lado do cenário interno), uint8 largura, uint8 comprimento (m),
   uint8 ângulo (0..255 = 0..180°), uint8 altura (m)
@@ -13,19 +15,30 @@ import gzip, json, os, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 import numpy as np, pyarrow as pa, pyarrow.fs as pafs, pyarrow.parquet as pq, pyarrow.compute as pc, shapely
 from pyproj import Transformer
-from scipy import ndimage as ndi
-from bake import OUT, dem, grid, warp, Resampling
 
+OUT = os.path.join(os.path.dirname(__file__), "../../public/scenes")
 RELEASE = "2026-12-16.0"
-BBOX = {"rio": (-43.41, -23.03, -43.10, -22.78)}
+SCENES = ["rio", "alps", "canyon", "noronha", "himalaia", "lencois", "lofoten", "santorini"]
 MAX_N = 330_000
+# altura de uma casa comum (mín., máx.) e acréscimo para plantas grandes, m
+LOCAL = {"alps": (6, 9, 3), "canyon": (4, 5.5, 2), "noronha": (3.8, 5, 1.5), "himalaia": (4, 6.5, 3),
+         "lencois": (3.4, 4.6, 1.5), "lofoten": (5.5, 7.5, 2), "santorini": (3.4, 6.2, 1.5)}
+LOW = {"garage", "garages", "shed", "hut", "shelter", "roof", "carport", "cowshed", "service", "toilets", "greenhouse", "boathouse"}
+
+
+def bbox(sid):
+    if sid == "rio": return -43.41, -23.03, -43.10, -22.78
+    m = json.load(open(f"{OUT}/{sid}/meta.json"))
+    h, t = m["layers"]["inner"]["size"] / 2, Transformer.from_crs(m["epsg"], 4326, always_xy=True)
+    p = [t.transform(m["cx"] + a * h, m["cy"] + b * h) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+    return min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p)
 
 
 def fetch(sid):
     cache = os.path.join(tempfile.gettempdir(), f"overture-{sid}-{RELEASE}.parquet")
     if os.path.exists(cache):
         return pq.read_table(cache)
-    W, S, E, N = BBOX[sid]
+    W, S, E, N = bbox(sid)
     fs = pafs.S3FileSystem(anonymous=True, region="us-west-2")
     files = [f.path for f in fs.get_file_info(pafs.FileSelector(
         f"overturemaps-us-west-2/release/{RELEASE}/theme=buildings/type=building/"))]
@@ -40,7 +53,7 @@ def fetch(sid):
         hits = [h for r in ex.map(groups, files) for h in r]
     with ThreadPoolExecutor(12) as ex:
         t = pa.concat_tables(ex.map(lambda h: pq.ParquetFile(fs.open_input_file(h[0]), pre_buffer=True).read_row_group(
-            h[1], columns=["geometry", "height", "num_floors", "bbox"]), hits))
+            h[1], columns=["geometry", "height", "num_floors", "class", "bbox"]), hits))
     b = t["bbox"].combine_chunks()
     x, y = b.field("xmin"), b.field("ymin")
     t = t.filter(pc.and_(pc.and_(pc.less(x, E), pc.greater(x, W)), pc.and_(pc.less(y, N), pc.greater(y, S))))
@@ -49,12 +62,12 @@ def fetch(sid):
 
 
 def boxes(a):
-    wkb, epsg = a
+    wkb, epsg, least = a
     g = shapely.from_wkb(wkb)
     tr = Transformer.from_crs(4326, epsg, always_xy=True)
     g = shapely.transform(g, lambda c: np.column_stack(tr.transform(c[:, 0], c[:, 1])))
     area = shapely.area(g)
-    keep = area > 45
+    keep = area > least
     r = shapely.oriented_envelope(g[keep])
     c = np.full((len(r), 4, 2), np.nan)
     ok = shapely.get_type_id(r) == 3
@@ -62,28 +75,19 @@ def boxes(a):
     return keep, area[keep], c
 
 
-def main(sid):
-    d = os.path.join(OUT, sid)
-    meta = json.load(open(f"{d}/meta.json"))
+def village(kind, meta, d, sid, u, v, w, l, area, ok):
+    lo, hi, big = LOCAL[sid]
+    rng = np.random.default_rng(7)
+    est = rng.uniform(lo, hi, len(u)) + big * np.clip((area - 200) / 600, 0, 1)
+    return np.where(np.isin(kind, list(LOW)) | (area < 35), rng.uniform(3, 3.8, len(u)), est)
+
+
+def city(meta, d, sid, u, v, w, l, area, ok):
+    """Altura pelo que sobra do DSM acima do chão; aproveita e grava o relevo sem os prédios."""
+    from scipy import ndimage as ndi
+    from bake import dem, grid, warp, Resampling
     L = meta["layers"]["inner"]
     size, hn = L["size"], L["hn"]
-    t = fetch(sid)
-    wkb = np.array(t["geometry"].to_pylist(), dtype=object)
-    with ProcessPoolExecutor(4) as ex:
-        res = list(ex.map(boxes, [(w, meta["epsg"]) for w in np.array_split(wkb, 16)]))
-    keep = np.concatenate([r[0] for r in res]); area = np.concatenate([r[1] for r in res]); c = np.concatenate([r[2] for r in res])
-    col = lambda k: np.nan_to_num(t[k].to_numpy(zero_copy_only=False).astype(float))[keep]
-    hg, fl = col("height"), col("num_floors")
-    e1, e2 = c[:, 1] - c[:, 0], c[:, 2] - c[:, 1]
-    w, l = np.hypot(*e1.T), np.hypot(*e2.T)
-    fill = np.sqrt(np.clip(area / (w * l), 0.3, 1))  # plantas em L/U: encolhe a caixa p/ manter a área
-    w, l, ang = w * fill, l * fill, np.arctan2(e1[:, 1], e1[:, 0]) % np.pi
-    ctr = c.mean(1)
-    u = (ctr[:, 0] - meta["cx"]) / size + 0.5
-    v = 0.5 - (ctr[:, 1] - meta["cy"]) / size
-    ok = np.isfinite(u) & (u > 0) & (u < 1) & (v > 0) & (v < 1) & (w < 250) & (l < 250)
-    print("prédios", len(wkb), "após filtro", ok.sum())
-
     # relevo: DSM original, chão por abertura morfológica (preserva encostas, remove prédios)
     tf, lat, lon = grid(meta["cx"], meta["cy"], size, hn, True), meta["lat"], meta["lon"]
     H = np.zeros((hn, hn), np.float32)
@@ -108,8 +112,35 @@ def main(sid):
     est = np.where(area > 110, 3.2 + rng.integers(0, 3, len(u)) * 3.1, 3.2 + rng.integers(0, 2, len(u)) * 3.0)
     tall = (area > 130) & (ex > 7)
     est = np.where(tall, np.clip(ex * rng.uniform(0.9, 1.6, len(u)), 6, 90), est)
-    est = np.minimum(est, 9 * np.sqrt(np.minimum(w, l)))
-    h = np.where(hg > 2, hg, np.where(fl > 0, fl * 3.1, est)).clip(3, 255)
+    return np.minimum(est, 9 * np.sqrt(np.minimum(w, l)))
+
+
+def main(sid):
+    d = os.path.join(OUT, sid)
+    meta = json.load(open(f"{d}/meta.json"))
+    L = meta["layers"]["inner"]
+    size = L["size"]
+    t = fetch(sid)
+    wkb = np.array(t["geometry"].to_pylist(), dtype=object)
+    with ProcessPoolExecutor(4) as ex:
+        res = list(ex.map(boxes, [(w, meta["epsg"], 45 if sid == "rio" else 16) for w in np.array_split(wkb, 16)]))
+    keep = np.concatenate([r[0] for r in res]); area = np.concatenate([r[1] for r in res]); c = np.concatenate([r[2] for r in res])
+    col = lambda k: np.nan_to_num(t[k].to_numpy(zero_copy_only=False).astype(float))[keep]
+    hg, fl = col("height"), col("num_floors")
+    e1, e2 = c[:, 1] - c[:, 0], c[:, 2] - c[:, 1]
+    w, l = np.hypot(*e1.T), np.hypot(*e2.T)
+    fill = np.sqrt(np.clip(area / (w * l), 0.3, 1))  # plantas em L/U: encolhe a caixa p/ manter a área
+    w, l, ang = w * fill, l * fill, np.arctan2(e1[:, 1], e1[:, 0]) % np.pi
+    ctr = c.mean(1)
+    u = (ctr[:, 0] - meta["cx"]) / size + 0.5
+    v = 0.5 - (ctr[:, 1] - meta["cy"]) / size
+    ok = np.isfinite(u) & (u > 0) & (u < 1) & (v > 0) & (v < 1) & (w < 250) & (l < 250)
+    print("prédios", len(wkb), "após filtro", ok.sum())
+
+    args = meta, d, sid, u, v, w, l, area, ok
+    est = city(*args) if sid == "rio" else village(t["class"].to_numpy(zero_copy_only=False)[keep], *args)
+    if sid != "rio": hg = np.where(hg > 2, hg * 1.2 + 0.5, 0)  # 4,4 m de mediana para casa alpina só faz sentido como média do telhado; aqui vale a cumeeira
+    h = np.where(hg > 2, hg, np.where(fl > 0, fl * 3.1 + (sid != "rio") * 1.5, est)).clip(3, 255)
     print("com altura medida", int(((hg > 2) | (fl > 0)).sum()), "altura mediana", np.median(h[ok]), "p99", np.percentile(h[ok], 99))
     score = area * np.sqrt(h); score[~ok] = -1
     idx = np.argsort(-score)[:min(MAX_N, int(ok.sum()))]
@@ -124,8 +155,8 @@ def main(sid):
     open(f"{d}/buildings.bin", "wb").write(gzip.compress(raw, 9))
     meta["buildings"] = len(rec)
     json.dump(meta, open(f"{d}/meta.json", "w"), indent=1)
-    print(len(rec), os.path.getsize(f"{d}/buildings.bin") // 1024, "KB; hgt", os.path.getsize(f"{d}/inner.hgt") // 1024, "KB")
+    print(sid, len(rec), os.path.getsize(f"{d}/buildings.bin") // 1024, "KB")
 
 
 if __name__ == "__main__":
-    for s in sys.argv[1:] or BBOX: main(s)
+    for s in sys.argv[1:] or SCENES: main(s)

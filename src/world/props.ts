@@ -261,7 +261,6 @@ export class Airports {
         }),
       ),
     );
-    if (data.def.hangars) this.hangars(data);
   }
 
   /** Linha amarela no eixo das pistas de táxi e luzes azuis nas bordas. */
@@ -326,42 +325,6 @@ export class Airports {
     );
     m.renderOrder = 1;
     this.group.add(m);
-  }
-
-  private hangars(data: SceneData) {
-    const H = data.def.hangars!,
-      r = data.runways[H.runway],
-      wall: BufferGeometry[] = [],
-      roof: BufferGeometry[] = [];
-    const place = (g: BufferGeometry, t: number, s: number, dy = 0) => {
-      const x = r.a[0] + r.dx * t - r.dz * s * H.side,
-        z = r.a[1] + r.dz * t + r.dx * s * H.side;
-      g.rotateY(-Math.atan2(r.dz, r.dx));
-      g.translate(x, data.terrain(x, z) + dy, z);
-      return g;
-    };
-    for (let i = 0; i < H.count; i++) {
-      const t = r.len * H.along + i * 52,
-        s = r.width / 2 + 165;
-      wall.push(place(new BoxGeometry(40, 10, 32).toNonIndexed(), t, s, 4));
-      const c = new CylinderGeometry(20.4, 20.4, 33, 20, 1, false, -Math.PI / 2, Math.PI).toNonIndexed();
-      c.rotateX(-Math.PI / 2);
-      c.scale(1, 0.32, 1);
-      roof.push(place(c, t, s, 9));
-    }
-    const t = r.len * H.along - 60,
-      s = r.width / 2 + 150;
-    wall.push(place(new CylinderGeometry(3, 3.6, 22, 12).toNonIndexed(), t, s, 10));
-    roof.push(place(new CylinderGeometry(5.4, 4.2, 4.5, 8).toNonIndexed(), t, s, 23));
-    const add = (g: BufferGeometry[], c: number, ro: number) =>
-      this.group.add(
-        new Mesh(
-          mergeGeometries(g)!,
-          withAtmosphere(new MeshStandardMaterial({ color: c, roughness: ro, metalness: 0.1, side: DoubleSide })),
-        ),
-      );
-    add(wall, 0xc9c6bc, 0.8);
-    add(roof, 0x6f7f86, 0.5);
   }
 
   update(cam: PerspectiveCamera) {
