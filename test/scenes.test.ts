@@ -20,6 +20,9 @@ for (const id of SCENE_ORDER) test(`cenário ${id}: arquivos, pistas, início no
     console.log(`  ${a.name}: ${len.toFixed(0)} m, rumo ${mag.toFixed(0)}° (${r.idA}), cabeceiras a ${ha.toFixed(0)} e ${hb.toFixed(0)} m`);
     assert.ok(Math.abs((ha + hb) / 2 - a.elev) < 25, `${a.name}: altitude ${ha}/${hb}, esperado ${a.elev}`); assert.ok(Math.abs(ha - hb) / len < 0.14, 'rampa da pista'); assert.ok(Math.abs((mag - +r.idA.slice(0, 2) * 10 + 540) % 360 - 180) < 30, 'número da pista');
   }
+  const plan = JSON.parse(readFileSync(new URL('ground.json', dir(id)), 'utf8')) as { windows: number[][]; taxi: number[][] }; assert.ok(statSync(new URL('ground.webp', dir(id))).size < 300_000);
+  for (const a of def.airports) { const r = def.runways[a.runway]; assert.ok(plan.windows.some(([x, z, s]) => [r.a, r.b].every(p => Math.abs(p[0] - x) < s / 2 && Math.abs(p[1] - z) < s / 2)), `${a.name}: pista fora da janela de chão`); }
+  for (const t of plan.taxi) for (let i = 0; i < t.length; i += 2) assert.ok(Math.max(Math.abs(t[i]), Math.abs(t[i + 1])) < g.size / 2, 'táxi fora do cenário');
   const f = def.free; for (const alt of [f.alt, f.altHigh]) for (let k = 0; k < 6000; k += 200) { const x = f.x + Math.sin(f.hdg) * k, z = f.z - Math.cos(f.hdg) * k, y = Math.max(alt, g.at(f.x, f.z) + 250); assert.ok(y - g.at(x, z) > 60, `início no ar a ${alt} m: morro a ${k} m de distância (${(y - g.at(x, z)).toFixed(0)} m de folga)`); }
   for (const t of def.traffic) {
     const r = new Route(t, g.at); let low = 1e9, bank = 0, climb = 0, jump = 0, p = r.at(0), top = 0;

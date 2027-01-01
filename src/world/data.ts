@@ -3,6 +3,8 @@ import type { RunwayDef, SceneDef } from './scenes.ts';
 
 export interface Runway extends RunwayDef { len: number; dx: number; dz: number; ha: number; hb: number }
 interface LayerMeta { size: number; hn: number; scale: number; offset: number }
+/** pátios, táxis e ruas em volta dos aeroportos (tools/bake/ground.py) */
+export interface GroundPlan { windows: [number, number, number][]; taxi: number[][] }
 interface Meta { layers: { inner: LayerMeta; outer?: LayerMeta }; buildings?: number }
 export const RUNWAY_RAISE = 0.12;
 
@@ -37,14 +39,15 @@ class Layer {
 
 export class SceneData {
   readonly def: SceneDef; readonly meta: Meta; readonly inner: Layer; readonly outer: Layer | null; readonly runways: Runway[];
-  readonly tex: { inner: Texture; outer: Texture | null; water: Texture; waterOuter: Texture | null };
+  readonly tex: { inner: Texture; outer: Texture | null; water: Texture; waterOuter: Texture | null; ground: Texture }; readonly ground: GroundPlan;
   readonly buildingsRaw: ArrayBuffer | null;
   private readonly waterPx: Uint8ClampedArray; private readonly wn: number;
   readonly color: Uint8ClampedArray; readonly colorN: number; readonly thumb: HTMLCanvasElement; readonly thumbOuter: HTMLCanvasElement | null;
   /** preenchido pelo módulo de prédios */
   obstacleAt: ((x: number, z: number) => number) | null = null;
 
-  constructor(def: SceneDef, meta: Meta, inner: Float32Array, outer: Float32Array | null, img: { inner: ImageBitmap; outer: ImageBitmap | null; water: ImageBitmap; waterOuter: ImageBitmap | null }, buildings: ArrayBuffer | null) {
+  constructor(def: SceneDef, meta: Meta, inner: Float32Array, outer: Float32Array | null, img: { inner: ImageBitmap; outer: ImageBitmap | null; water: ImageBitmap; waterOuter: ImageBitmap | null; ground: ImageBitmap }, ground: GroundPlan, buildings: ArrayBuffer | null) {
+    this.ground = ground;
     this.def = def; this.meta = meta; this.buildingsRaw = buildings;
     this.inner = new Layer(inner, meta.layers.inner.hn, meta.layers.inner.size);
     this.outer = outer && meta.layers.outer ? new Layer(outer, meta.layers.outer.hn, meta.layers.outer.size) : null;
@@ -52,7 +55,7 @@ export class SceneData {
       const t = new Texture(b as unknown as HTMLImageElement); t.flipY = false; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = srgb ? 8 : 2;
       if (srgb) t.colorSpace = SRGBColorSpace; t.needsUpdate = true; return t;
     };
-    this.tex = { inner: mk(img.inner, true), outer: img.outer && mk(img.outer, true), water: mk(img.water, false), waterOuter: img.waterOuter && mk(img.waterOuter, false) };
+    this.tex = { inner: mk(img.inner, true), outer: img.outer && mk(img.outer, true), water: mk(img.water, false), waterOuter: img.waterOuter && mk(img.waterOuter, false), ground: mk(img.ground, false) }; this.tex.ground.anisotropy = 8;
     const px = (b: ImageBitmap, n: number) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0, n, n); return { c, d: g.getImageData(0, 0, n, n).data }; };
     // mapa clareado uma vez só (ctx.filter não existe no Safari)
     const bright = (c: HTMLCanvasElement) => { const g = c.getContext('2d')!, d = g.getImageData(0, 0, c.width, c.height), k = def.sea ? 1.6 : 0.95; for (let i = 0; i < d.data.length; i += 4) { d.data[i] *= k; d.data[i + 1] *= k; d.data[i + 2] *= k; } const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d')!.putImageData(d, 0, 0); return o; };
@@ -130,7 +133,7 @@ export async function loadScene(def: SceneDef, maxTex: number, onProgress: (f: n
   const base = `${import.meta.env.BASE_URL}scenes/${def.id}/`;
   const get = async (f: string) => { const r = await fetch(base + f); if (!r.ok) throw new Error(`Falha ao baixar ${f} (${r.status})`); return r; };
   const meta: Meta = await (await get('meta.json')).json();
-  const parts: [string, number][] = [['inner.webp', 50], ['inner.hgt', 15], ['water.webp', 2]];
+  const parts: [string, number][] = [['inner.webp', 50], ['inner.hgt', 15], ['water.webp', 2], ['ground.webp', 1], ['ground.json', 1]];
   if (meta.layers.outer) parts.push(['outer.webp', 12], ['outer.hgt', 10], ['water-outer.webp', 1]);
   if (meta.buildings) parts.push(['buildings.bin', 30]);
   const total = parts.reduce((a, p) => a + p[1], 0); let done = 0;
@@ -142,5 +145,5 @@ export async function loadScene(def: SceneDef, maxTex: number, onProgress: (f: n
     done += w; onProgress(done / total); return [f, v];
   }))) as Record<string, never>;
   return new SceneData(def, meta, decode(files['inner.hgt'], meta.layers.inner), meta.layers.outer ? decode(files['outer.hgt'], meta.layers.outer) : null,
-    { inner: files['inner.webp'], outer: files['outer.webp'] ?? null, water: files['water.webp'], waterOuter: files['water-outer.webp'] ?? null }, files['buildings.bin'] ?? null);
+    { inner: files['inner.webp'], outer: files['outer.webp'] ?? null, water: files['water.webp'], waterOuter: files['water-outer.webp'] ?? null, ground: files['ground.webp'] }, JSON.parse(new TextDecoder().decode(files['ground.json'])) as GroundPlan, files['buildings.bin'] ?? null);
 }

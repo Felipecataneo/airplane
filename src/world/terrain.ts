@@ -1,5 +1,6 @@
-import { BufferAttribute, Color, DataTexture, type Camera, Frustum, Box3, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, ShaderMaterial, Texture, Vector3, DynamicDrawUsage } from 'three';
+import { BufferAttribute, Color, DataTexture, type Camera, Frustum, Box3, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, ShaderMaterial, Texture, Vector3, DynamicDrawUsage, Vector4 } from 'three';
 import { ATMO_GLSL, atmo } from './atmosphere.ts';
+import { groundTexture } from './noise.ts';
 import type { SceneData } from './data.ts';
 
 // Relevo CDLOD (Strugar 2009): uma única grade instanciada por nó de quadtree, deslocada no vertex shader,
@@ -29,6 +30,7 @@ export class Terrain {
         tC: { value: d.tex.inner }, tCo: { value: d.tex.outer ?? blank }, tW: { value: d.tex.water }, tWo: { value: d.tex.waterOuter ?? blank }, tD: { value: noise },
         uSize: { value: d.inner.size }, uSizeO: { value: d.outer?.size ?? 1 }, uOuter: { value: d.outer ? 1 : 0 }, uDetail: { value: this.detail },
         uFarH: { value: d.def.farHeight }, uFarC: { value: new Color().setRGB(...d.def.farColor) }, uSeaC: { value: new Color().setRGB(...d.def.seaColor) }, uFarSea: { value: d.def.sea ? 1 : 0 }, uSand: { value: d.def.sand ? 1 : 0 },
+        tM: { value: groundTexture() }, tA: { value: d.tex.ground }, uA: { value: [0, 1].map(i => { const w = d.ground.windows[i]; return w ? new Vector4(w[0], w[1], w[2], i) : new Vector4(0, 0, 0, 0); }) }, uAn: { value: d.ground.windows.length },
       },
       vertexShader: /* glsl */`
         in vec4 node; out vec3 vP;
@@ -54,6 +56,7 @@ export class Terrain {
       fragmentShader: /* glsl */`
         precision highp float; in vec3 vP; out vec4 outC;
         uniform sampler2D tN, tNo, tC, tCo, tW, tWo, tD; uniform float uSize, uSizeO, uOuter, uFarSea, uSand; uniform vec3 uFarC, uSeaC;
+        uniform mediump sampler2DArray tM; uniform sampler2D tA; uniform vec4 uA[2]; uniform float uAn;
         ${ATMO_GLSL}
         vec3 nrm(vec4 t) { vec2 n = (t.xy * 255.0 - 128.0) / 127.0; return vec3(n.x, sqrt(max(0.0, 1.0 - dot(n, n))), n.y); }
         #define gl_FragColor outC
@@ -69,16 +72,38 @@ export class Terrain {
           if (wi > 0.0) { vec2 u = q / uSize + 0.5; c = mix(c, texture(tC, u).rgb, wi); N = mix(N, nrm(texture(tN, p / uSize + 0.5)), wi); wat = mix(wat, texture(tW, p / uSize + 0.5).r, wi); }
           N = normalize(N); vec3 V = (cameraPosition - vP) / dist;
           float lum = dot(c, vec3(0.3, 0.55, 0.15));
-          // vegetação recebe relevo de copa; solo/rocha recebem granulação
-          float veg = smoothstep(0.95, 1.25, c.g / max(0.5 * (c.r + c.b), 0.004)) * (1.0 - smoothstep(0.1, 0.3, lum));
+          // vegetação recebe relevo de copa; solo/rocha recebem granulação. De perto, o ruído recorta a divisa entre os dois, que na foto é um degradê de 10 m
+          float cut = ((n1.b - 0.5) * 0.9 + (n2.a - 0.5) * 0.5) * vnear, vg = c.g / max(0.5 * (c.r + c.b), 0.004) + cut * 0.35;
+          float veg = smoothstep(mix(0.95, 1.06, vnear), mix(1.25, 1.14, vnear), vg) * (1.0 - smoothstep(0.1, 0.3, lum));
           float gr = (n1.b - 0.5) * 0.9 * near + (n2.a - 0.5) * 0.8 * vnear + (n3.b - 0.5) * 0.22;
           c = c * (1.0 + gr * mix(0.75, 1.25, veg)) * 1.28 + 0.004; float snow = smoothstep(0.3, 0.8, lum); c = mix(c, vec3(dot(c, vec3(0.3333))) * vec3(0.97, 1.0, 1.04), 0.7 * snow * (1.0 - uSand)) * (1.0 - mix(0.46, 0.4, uSand) * snow); // neve não satura; areia mantém a cor
-          N = normalize(N + vec3(n1.r - 0.5, 0.0, n1.g - 0.5) * near * mix(0.25, 0.9, veg));
+          // --- solo visto de perto: textura de grama, terra, areia ou rocha; a foto continua mandando na cor ---
+          vec2 px = dFdx(p), py = dFdy(p); float st = fwidth(vP.y), slope = 1.0 - N.y, close = 1.0 - smoothstep(420.0, 760.0, dist); vec3 bump = vec3(0.0);
+          if (close > 0.0) {
+            float rock = smoothstep(0.16, 0.34, slope + cut * 0.12) * (1.0 - veg), pale = max(uSand * smoothstep(0.16, 0.3, lum), snow);
+            vec4 a = textureGrad(tM, vec3(p / 5.3, 0.0), px / 5.3, py / 5.3), b = textureGrad(tM, vec3(p / 7.1, pale > 0.5 ? 1.0 : 3.0), px / 7.1, py / 7.1);
+            vec2 face = vec2(dot(p, normalize(vec2(-N.z, N.x) + 1e-4)), vP.y), fd = vec2(length(px) + length(py), st); vec4 r = textureGrad(tM, vec3(face / 19.0, 2.0), vec2(fd.x, 0.0) / 19.0, vec2(0.0, fd.y) / 19.0);
+            vec4 m = mix(mix(b, r, rock), a, veg); c *= mix(1.0, 0.25 + 1.5 * m.b, close * mix(1.0, 0.45, pale)); bump = vec3(m.r - 0.5, 0.0, m.g - 0.5) * close * mix(0.9, 1.3, rock);
+          }
+          // --- pátios, táxis e ruas em volta dos aeroportos ---
+          float paved = 0.0;
+          for (int i = 0; i < 2; i++) {
+            vec4 w = uA[i]; if (w.z < 1.0) break; vec2 l = (p - w.xy) / w.z + 0.5; if (l.x < 0.002 || l.y < 0.002 || l.x > 0.998 || l.y > 0.998) continue;
+            vec2 k = vec2(1.0 / uAn, 1.0) / w.z; vec2 mk = textureGrad(tA, vec2((l.x + w.w) / uAn, l.y), px * k, py * k).rg;
+            float s = clamp((length(px) + length(py)) * 1024.0 / w.z, 0.1, 0.5), jag = (n2.b - 0.5) * 0.16 * vnear; mk = smoothstep(0.5 - s, 0.5 + s, mk + jag);
+            float tone = mix(clamp(lum * 0.62, 0.075, 0.2), 0.07, step(mk.r, mk.g)); paved = max(mk.r, mk.g * 0.92) * smoothstep(0.0, 0.03, min(min(l.x, l.y), 1.0 - max(l.x, l.y)));
+            vec3 asph = vec3(tone, tone * 0.99, tone * 0.96) * (0.78 + 0.28 * n2.a + 0.22 * n1.b);
+            // na foto o piso claro vaza uns 20 m para a grama: ali vale a cor média dos arredores
+            vec2 wide = textureLod(tA, vec2((l.x + w.w) / uAn, l.y), 4.0).rg; vec3 far = textureLod(tC, p / uSize + 0.5, 4.5).rgb * 1.15; float fl = dot(far, vec3(0.3, 0.55, 0.15)), cl = dot(c, vec3(0.3, 0.55, 0.15));
+            c = mix(c, far * (0.65 + 0.7 * n2.a), smoothstep(0.02, 0.3, max(wide.r, wide.g)) * smoothstep(0.9, 1.5, cl / max(fl, 0.01)) * 0.85 * wi);
+            c = mix(c, asph, paved); bump *= 1.0 - paved;
+          }
+          N = normalize(N + bump + vec3(n1.r - 0.5, 0.0, n1.g - 0.5) * near * mix(0.25, 0.9, veg) * (1.0 - paved));
           float ndl = max(dot(N, uSunDir), 0.0);
           // a foto já traz sombreamento próprio: suaviza o sol calculado para não escurecer duas vezes
           vec3 lit = c * (uSunCol * mix(ndl, 0.55 * max(uSunDir.y, 0.12) + 0.45 * ndl, 0.35 * (1.0 - smoothstep(0.3, 0.7, lum))) * 0.72 + uAmbient * (0.72 + 0.28 * N.y) * (1.0 - 0.3 * snow));
           // --- água ---
-          float sea = smoothstep(0.45, 0.65, wat);
+          float sea = smoothstep(0.45, 0.65, wat) * (1.0 - paved);
           if (sea > 0.0) {
             vec2 t = vec2(uTime, uTime * 0.7); float fl = 1.0 / (1.0 + dist / 900.0), fm = 1.0 / (1.0 + dist / 9000.0);
             vec2 w = (texture(tD, p / 23.0 + t * 0.045).rg - 0.5) * fl + (texture(tD, p.yx / 57.0 - t * 0.02).rg - 0.5) * fl

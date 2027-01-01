@@ -67,10 +67,26 @@ export class Airports {
       for (let k = -5; k <= 5; k++) { P(-2, k * h / 5, [0.2, 1, 0.45]); P(r.len + 2, k * h / 5, [0.2, 1, 0.45]); }
       const s = new Mesh(q.geometry(), surf), mk = new Mesh(m.geometry(), marks); s.renderOrder = 1; mk.renderOrder = 2; s.receiveShadow = false; this.group.add(s, mk);
     }
+    this.taxiways(data, lights, lc);
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(lights), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(lc), 3));
     this.group.add(new Points(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...atmo }, vertexShader: 'attribute vec3 color; varying vec3 vC; varying float vA; void main() { vC = color; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_PointSize = clamp(900.0 / -p.z, 2.0, 9.0); vA = clamp(1.0 - (-p.z) / 9000.0, 0.0, 1.0); }',
-      fragmentShader: `varying vec3 vC; varying float vA; ${ATMO_GLSL} void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC * 1.4, smoothstep(1.0, 0.2, d) * vA * mix(0.9, 0.45, smoothstep(0.1, 0.5, uSunDir.y))); }` })));
+      fragmentShader: `varying vec3 vC; varying float vA; ${ATMO_GLSL} void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC * 1.4, smoothstep(1.0, 0.2, d) * vA * mix(0.9, vC.b > vC.r * 2.0 && vC.g < 0.5 ? 0.0 : 0.45, smoothstep(0.1, 0.5, uSunDir.y))); }` })));
     if (data.def.hangars) this.hangars(data);
+  }
+
+  /** Linha amarela no eixo das pistas de táxi e luzes azuis nas bordas. */
+  private taxiways(data: SceneData, lights: number[], lc: number[]) {
+    const p: number[] = [], ix: number[] = [];
+    for (const l of data.ground.taxi) for (let i = 0; i + 3 < l.length; i += 2) {
+      const [ax, az, bx, bz] = [l[i], l[i + 1], l[i + 2], l[i + 3]], L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 8); if (L < 0.5) continue; const ux = (bx - ax) / L, uz = (bz - az) / L;
+      for (let k = 0; k < n; k++) {
+        const P = (t: number, s: number) => { const x = ax + ux * t - uz * s, z = az + uz * t + ux * s; return [x, data.terrain(x, z) + 0.06, z]; }, t0 = L * k / n, t1 = L * (k + 1) / n + 0.05, m = P((t0 + t1) / 2, 0); if (data.runwayAt(m[0], m[2], 1)) continue;
+        const b = p.length / 3; p.push(...P(t0, -0.14), ...P(t0, 0.14), ...P(t1, -0.14), ...P(t1, 0.14)); ix.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
+        if (k % 5 === 2 || (n < 3 && !k)) for (const s of [-8.5, 8.5]) { const q = P(t0, s); if (!data.runwayAt(q[0], q[2], 4)) { lights.push(q[0], q[1] + 0.35, q[2]); lc.push(0.1, 0.28, 1); } }
+      }
+    }
+    if (!ix.length) return; const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(p.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(ix);
+    const m = new Mesh(g, withAtmosphere(new MeshStandardMaterial({ color: 0xd9a514, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12, side: DoubleSide, envMapIntensity: 0.5 }))); m.renderOrder = 1; this.group.add(m);
   }
 
   private hangars(data: SceneData) {
