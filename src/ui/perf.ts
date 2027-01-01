@@ -16,7 +16,15 @@ export class Perf {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = 'Copiar';
-    b.onclick = () => navigator.clipboard?.writeText(JSON.stringify(this.report)).then(() => { b.textContent = 'Copiado'; }, () => { b.textContent = 'Sem acesso'; });
+    b.onclick = () =>
+      navigator.clipboard?.writeText(JSON.stringify(this.report)).then(
+        () => {
+          b.textContent = 'Copiado';
+        },
+        () => {
+          b.textContent = 'Sem acesso';
+        },
+      );
     this.el.append(this.out, b);
   }
 
@@ -27,16 +35,35 @@ export class Perf {
     if (gap <= 0 || gap > 2000) return;
     this.gaps.push(gap);
     this.cpu.push(cpuMs);
-    if (this.gaps.length > 1200) { this.gaps.shift(); this.cpu.shift(); }
+    if (this.gaps.length > 1200) {
+      this.gaps.shift();
+      this.cpu.shift();
+    }
     if (now - this.painted < 500 || this.gaps.length < 10) return;
     this.painted = now;
 
-    const s = summary(this.gaps), c = summary(this.cpu), i = game.renderer.info;
+    const s = summary(this.gaps),
+      c = summary(this.cpu),
+      i = game.renderer.info;
     this.gpu ||= gpuName(game.renderer.getContext());
     this.report = {
-      fps: +(1000 / s.mean).toFixed(1), fps1: +(1000 / s.p99).toFixed(1), p95: +s.p95.toFixed(1), cpu: +c.mean.toFixed(1), quadros: this.gaps.length,
-      chamadas: i.render.calls, triangulos: i.render.triangles, qualidade: +game.quality.toFixed(2), pixelRatio: +game.frame.pr.toFixed(2),
-      tela: `${innerWidth}x${innerHeight}@${devicePixelRatio}`, gpu: this.gpu, aviao: game.setup?.aircraft, cenario: game.setup?.scene, camera: game.cam, luz: game.setup?.time, tempo: game.setup?.weather, agente: navigator.userAgent,
+      fps: +(1000 / s.mean).toFixed(1),
+      fps1: +(1000 / s.p99).toFixed(1),
+      p95: +s.p95.toFixed(1),
+      cpu: +c.mean.toFixed(1),
+      quadros: this.gaps.length,
+      chamadas: i.render.calls,
+      triangulos: i.render.triangles,
+      qualidade: +game.quality.toFixed(2),
+      pixelRatio: +game.frame.pr.toFixed(2),
+      tela: `${innerWidth}x${innerHeight}@${devicePixelRatio}`,
+      gpu: this.gpu,
+      aviao: game.setup?.aircraft,
+      cenario: game.setup?.scene,
+      camera: game.cam,
+      luz: game.setup?.time,
+      tempo: game.setup?.weather,
+      agente: navigator.userAgent,
     };
     const r = this.report;
     this.out.textContent = `${r.fps} fps\n1% pior: ${r.fps1}\np95 ${r.p95} ms\ncpu ${r.cpu} ms\n${r.chamadas} chamadas\n${Math.round(i.render.triangles / 1000)} mil tri.\nq ${r.qualidade} px ${r.pixelRatio}`;
@@ -45,7 +72,8 @@ export class Perf {
 
 /** Média e percentis: a média esconde engasgos, o percentil 99 não. */
 export function summary(v: number[]) {
-  const o = [...v].sort((a, b) => a - b), at = (q: number) => o[Math.min(o.length - 1, Math.floor(o.length * q))];
+  const o = [...v].sort((a, b) => a - b),
+    at = (q: number) => o[Math.min(o.length - 1, Math.floor(o.length * q))];
   return { mean: v.reduce((a, b) => a + b, 0) / v.length, p95: at(0.95), p99: at(0.99) };
 }
 
