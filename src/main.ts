@@ -4,19 +4,22 @@ import { CAMS, Game, type Setup, type StartId, type WeatherId } from './game.ts'
 import { AIRCRAFT_ORDER, SPECS, type AircraftId } from './sim/specs.ts';
 import { TIMES, type TimeId } from './world/atmosphere.ts';
 import { SCENE_ORDER, SCENES, type SceneId } from './world/scenes.ts';
+import { advice, LESSONS, LessonRun, words, type Hint, type Lesson } from './lessons.ts';
 import { Input, type InputMode } from './ui/input.ts';
 import { Hud } from './ui/hud.ts';
 import { Sound } from './audio.ts';
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 type State = 'menu' | 'loading' | 'fly' | 'pause' | 'end';
-interface Prefs extends Setup { mode: InputMode; invert: boolean; sound: boolean }
-const DEF: Prefs = { aircraft: 'c172', scene: 'rio', airport: 0, time: 'manha', weather: 'nuvens', start: 'pista', assist: true, mode: 'toque', invert: false, sound: true };
+interface Prefs extends Setup { mode: InputMode; invert: boolean; sound: boolean; done: string[] }
+const DEF: Prefs = { aircraft: 'c172', scene: 'rio', airport: 0, time: 'manha', weather: 'nuvens', start: 'pista', assist: true, mode: 'toque', invert: false, sound: true, done: [] };
 const prefs: Prefs = { ...DEF, ...read() };
 function read(): Partial<Prefs> { try { const p = JSON.parse(localStorage.getItem('aeroplano') ?? '{}'); return p.aircraft in SPECS && p.scene in SCENES && p.time in TIMES ? p : {}; } catch { return {}; } }
 const save = () => { try { localStorage.setItem('aeroplano', JSON.stringify(prefs)); } catch { /* modo privado */ } };
 
 let state: State = 'menu', game: Game; const input = new Input(), hud = new Hud($('#hud'), $('#map')), sound = new Sound();
+/** voo em andamento: o escolhido no menu ou o de uma aula */
+let cur: Setup = prefs, lessonDef: Lesson | null = null, lesson: LessonRun | null = null;
 const setState = (s: State) => { state = s; document.body.dataset.state = s; $('#pause').hidden = s !== 'pause'; $('#end').hidden = s !== 'end'; $('#loading').hidden = s !== 'loading'; };
 
 // ---------- interface ----------
@@ -28,7 +31,7 @@ function seg<T extends string | boolean | number>(label: string, get: () => T, o
 const optMode = () => seg('Comando', () => prefs.mode, [['toque', 'Manche na tela'], ['inclinar', 'Inclinar o celular']], async v => { if (v === 'inclinar' && !(await input.enableTilt())) { toast('Este aparelho não liberou o sensor de movimento.'); v = 'toque'; } prefs.mode = input.mode = v; });
 const optAssist = () => seg('Pilotagem', () => prefs.assist, [[true, 'Assistida'], [false, 'Realista']], v => { prefs.assist = v; if (game.flight) game.flight.assist = v; paintSys(); });
 function paintMenu() {
-  const s = SPECS[prefs.aircraft], sc = SCENES[prefs.scene]; document.body.dataset.plane = s.id; $('#p-role').textContent = s.role; $('#p-name').textContent = s.name; $('#p-blurb').textContent = s.blurb;
+  const s = SPECS[prefs.aircraft], sc = SCENES[prefs.scene]; $('#school-open').textContent = prefs.done.length ? `Escola ${prefs.done.length}/${LESSONS.length}` : 'Aprender'; document.body.dataset.plane = s.id; $('#p-role').textContent = s.role; $('#p-name').textContent = s.name; $('#p-blurb').textContent = s.blurb;
   $('#p-spec').innerHTML = [['Máxima', s.topSpeed], ['Decola a', `${Math.round(s.vr / 0.5144)} kt`], ['Peso', s.mass >= 10000 ? `${(s.mass / 1000).toLocaleString('pt-BR')} t` : `${s.mass.toLocaleString('pt-BR')} kg`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
   document.querySelectorAll('#p-list button').forEach((b, i) => b.setAttribute('aria-checked', String(AIRCRAFT_ORDER[i] === prefs.aircraft))); document.querySelectorAll('#scenes button').forEach((b, i) => b.setAttribute('aria-checked', String(SCENE_ORDER[i] === prefs.scene))); $('#s-blurb').textContent = sc.blurb;
   const o = $('#opts'); o.replaceChildren(
@@ -41,30 +44,58 @@ function buildMenu() {
   const short: Record<AircraftId, string> = { c172: 'Cessna 172', a29: 'Super Tucano', e195: 'E195-E2', gripen: 'Gripen' };
   for (const id of AIRCRAFT_ORDER) { const b = document.createElement('button'); b.type = 'button'; b.textContent = short[id]; b.setAttribute('role', 'radio'); b.onclick = () => { prefs.aircraft = id; save(); paintMenu(); game.showPreview(id, prefs.time, prefs.scene); }; $('#p-list').append(b); }
   for (const id of SCENE_ORDER) { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.style.backgroundImage = `url(${import.meta.env.BASE_URL}scenes/${id}/thumb.webp)`; b.innerHTML = `<span>${SCENES[id].name}</span>`; b.onclick = () => { prefs.scene = id as SceneId; prefs.airport = 0; save(); paintMenu(); game.showPreview(prefs.aircraft, prefs.time, id); }; $('#scenes').append(b); }
-  $('#about-open').onclick = () => $<HTMLDialogElement>('#about').showModal(); $('#go').onclick = () => void fly();
+  $('#about-open').onclick = () => $<HTMLDialogElement>('#about').showModal(); $('#go').onclick = () => void fly(); $('#school-open').onclick = openSchool;
   $('#p-opts').replaceChildren(optMode(), optAssist(), seg('Eixo vertical', () => prefs.invert, [[false, 'Puxar sobe'], [true, 'Puxar desce']], v => { prefs.invert = input.invert = v; }), seg('Som', () => prefs.sound, [[true, 'Ligado'], [false, 'Mudo']], v => { prefs.sound = v; sound.muted = !v; }));
 }
 
 let tipT = 0; function toast(s: string, sec = 5) { const t = $('#tip'); t.textContent = s; t.classList.add('show'); tipT = sec; if (state === 'menu') { t.style.display = 'block'; setTimeout(() => { t.style.display = ''; t.classList.remove('show'); }, 3500); } }
 const kt = (v: number) => Math.round(v / 0.514444 / 5) * 5;
 
-async function fly() {
-  sound.unlock();
+function openSchool() {
+  const next = LESSONS.find(l => !prefs.done.includes(l.id));
+  $('#lessons').replaceChildren(...LESSONS.map((l, i) => { const li = document.createElement('li'), b = document.createElement('button'), ok = prefs.done.includes(l.id); b.type = 'button'; b.className = ok ? 'ok' : l === next ? 'now' : ''; b.innerHTML = `<i>${ok ? '✓' : i + 1}</i><b>${l.name}</b><span>${l.about}</span>`; b.onclick = () => { $<HTMLDialogElement>('#school').close(); void fly(l); }; li.append(b); return li; }));
+  $<HTMLDialogElement>('#school').showModal();
+}
+async function fly(l: Lesson | null = null) {
+  sound.unlock(); lessonDef = l; cur = l ? { aircraft: 'c172', scene: 'noronha', airport: 0, time: 'manha', weather: 'limpo', start: l.start, assist: true, alt: l.alt } : prefs; if (l) game.cam = 'externa'; document.body.dataset.plane = cur.aircraft;
   // tela cheia e paisagem onde o navegador permite (Android); no iPhone, só pelo atalho na tela de início
   if (game.mobile) { try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape'); } catch { /* não suportado */ } }
-  const s = SPECS[prefs.aircraft], c = SCENES[prefs.scene]; $('#l-title').textContent = `${s.name}, ${c.name}`; $('#l-tip').textContent = ({ pista: `Motor a 100%. Perto de ${kt(s.vr)} nós, puxe o manche de leve e deixe o avião subir.`, final: `Mantenha cerca de ${kt(s.vref)} nós apontando para a cabeceira. Duas luzes brancas e duas vermelhas ao lado da pista: rampa certa.`, ar: 'Arraste a tela para olhar em volta. Com dois dedos, aproxime ou afaste a câmera.' })[prefs.start];
+  const s = SPECS[cur.aircraft], c = SCENES[cur.scene]; $('#l-title').textContent = l ? `Aula ${LESSONS.indexOf(l) + 1}: ${l.name}` : `${s.name}, ${c.name}`; $('#l-tip').textContent = l ? l.about : ({ pista: `Motor a 100%. Perto de ${kt(s.vr)} nós, puxe o manche de leve e deixe o avião subir.`, final: `Mantenha cerca de ${kt(s.vref)} nós apontando para a cabeceira. Duas luzes brancas e duas vermelhas ao lado da pista: rampa certa.`, ar: 'Arraste a tela para olhar em volta. Com dois dedos, aproxime ou afaste a câmera.' })[cur.start];
   const bar = $('#bar i'); bar.style.transform = 'scaleX(0)'; setState('loading');
   const fl = game.flight; if (fl) sound.stop();
-  try { sound.muted = !prefs.sound; await game.load({ ...prefs }, f => { bar.style.transform = `scaleX(${f})`; }); begin(); wake(); }
+  try { sound.muted = !prefs.sound; await game.load({ ...cur }, f => { bar.style.transform = `scaleX(${f})`; }); begin(); wake(); }
   catch (e) { console.error(e); setState('menu'); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); toast('Não foi possível baixar o cenário. Confira a conexão e tente de novo.'); }
 }
 let stopped = false;
 function begin() {
   const f = game.flight!; input.mode = prefs.mode; input.invert = prefs.invert; input.reset(f.ctl.throttle); stopped = false; paintSys(); sound.start(f); setState('fly'); hud.resize();
-  toast(prefs.start === 'pista' ? `Leve a potência a 100% e puxe o manche aos ${kt(f.s.vr)} kt` : prefs.start === 'final' ? `Pista à frente. Mantenha ${kt(f.s.vref)} kt até cruzar a cabeceira` : 'Voo livre', 7);
+  lesson = lessonDef && new LessonRun(lessonDef, f, game.strip(), words(prefs.mode === 'inclinar' ? 'inclinar' : game.mobile ? 'toque' : 'teclado', prefs.invert)); game.setGates(lesson?.gates ?? []); game.markGate(0); document.body.toggleAttribute('data-lesson', !!lesson); shown = ''; $('#coach').hidden = !lesson; hint(null); paintCoach();
+  if (!lesson) toast(prefs.start === 'pista' ? `Leve a potência a 100% e puxe o manche aos ${kt(f.s.vr)} kt` : prefs.start === 'final' ? `Pista à frente. Mantenha ${kt(f.s.vref)} kt até cruzar a cabeceira` : 'Voo livre', 7);
 }
+
+// ---------- instrutor ----------
+let shown = '';
+const HINT_EL = { throttle: '#throttle', stick: '#stick', flaps: '#flaps', brake: '#brake' };
+function hint(h: Hint | null) {
+  document.querySelectorAll('.hint').forEach(e => { e.classList.remove('hint'); e.removeAttribute('data-dir'); }); if (!h || (h.el === 'stick' && prefs.mode === 'inclinar')) return;
+  const e = $(HINT_EL[h.el]); let d = h.dir; if (h.el === 'stick' && prefs.invert) d = d === 'up' ? 'down' : d === 'down' ? 'up' : d; e.classList.add('hint'); if (d) e.dataset.dir = d;
+}
+function paintCoach() {
+  const l = lesson; if (!l) return; $('#coach').classList.toggle('brief', !!l.tip && l.t > 7); const k = `${l.i}|${l.tip ?? ''}`; if (k === shown) return; const fresh = shown.split('|')[0] !== String(l.i), first = !shown; shown = k;
+  if (fresh) { $('#c-step').textContent = `${l.i + 1} de ${l.def.steps.length}`; $('#c-text').textContent = l.text; hint(l.step.hint ?? null); if (!first) { sound.chime(); const c = $('#coach'); c.classList.remove('step'); void c.offsetWidth; c.classList.add('step'); } }
+  $('#c-tip').textContent = l.tip ?? '';
+}
+function lessonDone() {
+  const l = lesson!; if (!prefs.done.includes(l.def.id)) { prefs.done = [...prefs.done, l.def.id]; save(); } hint(null); sound.chime();
+  showEnd('Aula concluída', l.summary(), true);
+}
+function showEnd(title: string, text: string, ok = false) {
+  const next = ok && lessonDef ? LESSONS[LESSONS.indexOf(lessonDef) + 1] : undefined; $('#e-title').textContent = title; $('#e-text').textContent = text;
+  $('#e-next').hidden = !next; if (next) $('#e-next').textContent = `Próxima: ${next.name}`; const a = $('#e-again'); a.textContent = ok ? 'Repetir aula' : 'Tentar de novo'; a.classList.toggle('main', !next); setState('end');
+}
+
 let lock: { release(): Promise<void> } | null = null; async function wake() { try { lock = await (navigator as unknown as { wakeLock?: { request(t: string): Promise<typeof lock> } }).wakeLock?.request('screen') ?? null; } catch { /* ok */ } }
-function toMenu() { sound.stop(); void lock?.release(); setState('menu'); paintMenu(); game.camera.clearViewOffset(); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); }
+function toMenu() { sound.stop(); lesson = lessonDef = null; $('#coach').hidden = true; hint(null); document.body.removeAttribute('data-lesson'); game.setGates([]); void lock?.release(); setState('menu'); paintMenu(); game.camera.clearViewOffset(); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); }
 
 const CAM_NAME = { externa: 'Externa', cabine: 'Cabine', asa: 'Asa', torre: 'Solo' };
 function paintSys() {
@@ -74,6 +105,7 @@ function paintSys() {
 input.onAction = a => {
   const f = game?.flight; if (a === 'menu') return toMenu(); if (!f || state === 'menu' || state === 'loading') return;
   if (a === 'pause') { if (state === 'fly') setState('pause'); else if (state === 'pause') { input.calibrate(); setState('fly'); } }
+  else if (a === 'next') { const n = lessonDef && LESSONS[LESSONS.indexOf(lessonDef) + 1]; if (n) void fly(n); }
   else if (a === 'restart') { game.reset(); begin(); }
   else if (state === 'fly') {
     if (a === 'flap+') f.setFlaps(f.flapIndex + 1); if (a === 'flap-') f.setFlaps(f.flapIndex - 1);
@@ -99,10 +131,12 @@ function loop(now: number) {
   }
   const f = game.flight; if (state === 'loading' || !f) return; const paused = state === 'pause';
   if (!paused) input.apply(f, dt); game.update(dt, paused, input.look); sound.update(f, game.cam === 'cabine', paused);
-  hud.draw(f, { cockpit: game.cam === 'cabine', fovPx: innerHeight / 2 / Math.tan((game.camera.fov * Math.PI) / 360), lookYaw: input.look.yaw, lookPitch: input.look.pitch }); if (n % 3 === 0) hud.drawMap(f, game.data!); if (n % 6 === 0) paintSys();
+  if (lesson && state === 'fly') { const g = lesson.gate; lesson.update(dt); if (g !== lesson.gate) { game.markGate(lesson.gate); sound.chime(); } if (lesson.finished) lessonDone(); else if (!f.crashed) paintCoach(); }
+  const gt = state === 'fly' ? lesson?.gates[lesson.gate] : undefined;
+  hud.draw(f, { bug: lesson?.target, mark: gt && { ...game.project(gt.x, gt.y, gt.z), dist: f.pos.distanceTo(gt) }, cockpit: game.cam === 'cabine', fovPx: innerHeight / 2 / Math.tan((game.camera.fov * Math.PI) / 360), lookYaw: input.look.yaw, lookPitch: input.look.pitch }); if (n % 3 === 0) hud.drawMap(f, game.data!); if (n % 6 === 0) paintSys();
   if (tipT > 0 && !paused && (tipT -= dt) <= 0) $('#tip').classList.remove('show');
-  if (f.onGround && f.touchdown && !stopped && f.vel.length() < 0.6) landed(); if (f.onGround === false && f.agl > 60) stopped = false;
-  if (f.crashed && state === 'fly') { endT += dt; if (endT > 1.1) { endT = 0; $('#e-title').textContent = f.crashed; $('#e-text').textContent = `${Math.round(f.ias / 0.5144)} nós, descendo a ${Math.max(0, Math.round(-f.vel.y * 196.85))} pés por minuto.`; setState('end'); } } else if (!f.crashed) endT = 0;
+  if (!lesson && f.onGround && f.touchdown && !stopped && f.vel.length() < 0.6) landed(); if (f.onGround === false && f.agl > 60) stopped = false;
+  if (f.crashed && state === 'fly') { endT += dt; if (endT > 1.1) { endT = 0; showEnd(f.crashed, `${advice(f)} No impacto: ${Math.round(f.ias / 0.5144)} nós, descendo a ${Math.max(0, Math.round(-f.vel.y * 196.85))} pés por minuto.`); } } else if (!f.crashed) endT = 0;
 }
 
 async function boot() {
@@ -111,6 +145,6 @@ async function boot() {
   buildMenu(); paintMenu(); hud.resize(); addEventListener('resize', () => hud.resize()); game.showPreview(prefs.aircraft, prefs.time, prefs.scene); requestAnimationFrame(loop);
   // modo de teste: /?fly&aircraft=gripen&scene=alps&start=ar&time=tarde
   const q = new URLSearchParams(location.search); if (q.has('fly')) { for (const k of ['aircraft', 'scene', 'start', 'time', 'weather'] as const) if (q.get(k)) (prefs as unknown as Record<string, string>)[k] = q.get(k)!; if (q.get('airport')) prefs.airport = +q.get('airport')!; if (q.get('cam')) game.cam = q.get('cam') as typeof game.cam; paintMenu(); void fly(); }
-  if (import.meta.env.DEV || q.has('debug')) (window as unknown as Record<string, unknown>).__g = { game, input, prefs, state: () => state };
+  if (import.meta.env.DEV || q.has('debug')) (window as unknown as Record<string, unknown>).__g = { game, input, prefs, state: () => state, lesson: () => lesson };
 }
 void boot();

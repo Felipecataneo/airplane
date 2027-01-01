@@ -1,6 +1,7 @@
-import { ACESFilmicToneMapping, type BufferGeometry, DirectionalLight, EqualStencilFunc, Group, HemisphereLight, IncrementStencilOp, type Material, Matrix4, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Quaternion, Scene, type Texture, Vector3, WebGLRenderer, MeshStandardMaterial, type WebGLRenderTarget } from 'three';
+import { ACESFilmicToneMapping, type BufferGeometry, DirectionalLight, EqualStencilFunc, Group, HemisphereLight, IncrementStencilOp, type Material, Matrix4, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Quaternion, Scene, type Texture, Vector3, WebGLRenderer, MeshStandardMaterial, TorusGeometry, type WebGLRenderTarget } from 'three';
 import { Flight } from './sim/flight.ts';
 import { SPECS, type AircraftId } from './sim/specs.ts';
+import type { Gate, Strip } from './lessons.ts';
 import { buildAircraft, type AircraftModel } from './aircraft/models.ts';
 import { atmo, setTime, type TimeId, withAtmosphere } from './world/atmosphere.ts';
 import { Buildings } from './world/buildings.ts';
@@ -13,7 +14,7 @@ import { Terrain } from './world/terrain.ts';
 
 export type WeatherId = 'limpo' | 'nuvens' | 'vento';
 export type StartId = 'pista' | 'final' | 'ar';
-export interface Setup { aircraft: AircraftId; scene: SceneId; airport: number; time: TimeId; weather: WeatherId; start: StartId; assist: boolean }
+export interface Setup { aircraft: AircraftId; scene: SceneId; airport: number; time: TimeId; weather: WeatherId; start: StartId; assist: boolean; alt?: number }
 export const CAMS = ['externa', 'cabine', 'asa', 'torre'] as const;
 const WX: Record<WeatherId, { cover: number; base: number; wind: number; turb: number }> = { limpo: { cover: 0.12, base: 2100, wind: 0, turb: 0 }, nuvens: { cover: 1, base: 1500, wind: 3.5, turb: 0.28 }, vento: { cover: 1.7, base: 1250, wind: 10.5, turb: 1.1 } };
 const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt);
@@ -26,6 +27,7 @@ export class Game {
   private shadow: { src: Mesh; m: Mesh }[] = []; private readonly shadowMat: MeshBasicMaterial; private readonly shadowGrp = new Group();
   cam: (typeof CAMS)[number] = 'externa'; private readonly cq = new Quaternion(); private readonly camPos = new Vector3(); private fly = new Vector3(1e9, 0, 0); private shake = 0;
   readonly mobile = matchMedia('(pointer: coarse)').matches; quality = 1; private ema = 16; private tuneT = 0; frame = { dt: 16, pr: 1 };
+  private readonly rings = new Group(); private readonly ringMat = new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 }); private readonly ringNext = new MeshBasicMaterial({ color: 0xffb52e });
   // prévia do menu
   private preview = new Scene(); private pv: AircraftModel | null = null; private pvGrp = new Group(); private pvId = ''; private pvGround: Mesh<PlaneGeometry, MeshStandardMaterial>; private pvT = 0.6;
 
@@ -92,7 +94,7 @@ export class Game {
       // relevo à frente da cabeceira: encurta a final até haver folga
       const clear = (q: number) => { for (let k = 300; k <= q; k += 100) if (el + (k + aim) * Math.tan(g) - d.terrain(thr[0] - dx * k, thr[1] - dz * k) < 45 * Math.min(1, k / 900)) return false; return true; }; while (D > 1500 && !clear(D)) D -= 200;
       f.pos.set(thr[0] - dx * D, el + (D + aim) * Math.tan(g) + 3, thr[1] - dz * D); f.trimAt(f.s.vref * 1.06 + w.wind * 0.4, hdg, -g); }
-    else { const q = d.def.free, fast = s.aircraft === 'e195' || s.aircraft === 'gripen'; f.gearDown = f.s.gearFixed; f.pos.set(q.x, Math.max(fast ? q.altHigh : q.alt, d.terrain(q.x, q.z) + 250), q.z); f.trimAt(f.s.cruise, q.hdg, 0); }
+    else { const q = d.def.free, fast = s.aircraft === 'e195' || s.aircraft === 'gripen'; f.gearDown = f.s.gearFixed; f.pos.set(q.x, Math.max(s.alt ?? (fast ? q.altHigh : q.alt), d.terrain(q.x, q.z) + 250), q.z); f.trimAt(f.s.cruise, q.hdg, 0); }
     this.fly.set(1e9, 0, 0); this.wasIn = null; this.cq.copy(f.q); this.shake = 0; this.trees?.update(this.camera);
   }
 
@@ -102,6 +104,23 @@ export class Game {
     if (!look.active) { const k = damp(this.cam === 'cabine' ? 2.5 : 0.8, dt); look.yaw = Math.atan2(Math.sin(look.yaw), Math.cos(look.yaw)); if (!paused && (f.tas > 15 || this.cam === 'cabine')) { look.yaw -= look.yaw * k; look.pitch -= look.pitch * k; } }
     this.lookState = look; this.place(dt, false); this.groundShadow(f); this.sunShadow(f.pos, m.size);
     this.terrain!.update(this.camera); this.clouds!.update(this.camera, dt); this.buildings?.update(this.camera); this.airports!.update(this.camera); this.trees!.update(this.camera); this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Cabeceira de partida/pouso escolhida, no sentido da pista. */
+  strip(): Strip {
+    const d = this.data!, ap = d.def.airports[this.setup!.airport] ?? d.def.airports[0], r = d.runways[ap.runway], e = ap.end, t = e ? r.b : r.a, k = e ? -1 : 1;
+    return { x: t[0], z: t[1], dx: r.dx * k, dz: r.dz * k, el: e ? r.hb : r.ha, len: r.len };
+  }
+  setGates(gates: Gate[]) {
+    for (const m of this.rings.children) (m as Mesh).geometry.dispose(); this.rings.clear(); this.scene.add(this.rings);
+    for (const g of gates) { const m = new Mesh(new TorusGeometry(g.r, g.r * 0.05, 8, 48), this.ringMat); m.position.set(g.x, g.y, g.z); m.rotation.y = Math.atan2(g.dx, g.dz); this.rings.add(m); }
+  }
+  /** Destaca o próximo anel e esconde os que ficaram para trás. */
+  markGate(n: number) { this.rings.children.forEach((m, i) => { m.visible = i >= n; (m as Mesh).material = i === n ? this.ringNext : this.ringMat; }); }
+  /** Ponto do mundo na tela (px), ou a direção dele se estiver fora do quadro. */
+  project(x: number, y: number, z: number): { x: number; y: number; off: boolean } {
+    const v = new Vector3(x, y, z).applyMatrix4(this.camera.matrixWorldInverse), behind = v.z > -1; if (behind) v.set(v.x, 0, -1e-3 - Math.abs(v.z) * 0.05); v.applyMatrix4(this.camera.projectionMatrix);
+    return { x: (v.x + 1) * innerWidth / 2, y: (1 - v.y) * innerHeight / 2, off: behind || Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95 };
   }
 
   private wasIn: boolean | null = null;
