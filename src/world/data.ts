@@ -137,7 +137,7 @@ export async function loadScene(def: SceneDef, maxTex: number, onProgress: (f: n
   const files = Object.fromEntries(await Promise.all(parts.map(async ([f, w]) => {
     const r = await get(f);
     const v = f.endsWith('.webp')
-      ? await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...(f === 'inner.webp' && maxTex < 4096 && def.id !== 'noronha' ? { resizeWidth: 2048, resizeHeight: 2048, resizeQuality: 'high' as const } : {}) })
+      ? await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...(f === 'inner.webp' && maxTex < 4096 && meta.layers.inner.size > 30000 ? { resizeWidth: 2048, resizeHeight: 2048, resizeQuality: 'high' as const } : {}) })
       : await gunzip(await r.arrayBuffer());
     done += w; onProgress(done / total); return [f, v];
   }))) as Record<string, never>;

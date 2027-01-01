@@ -28,7 +28,7 @@ export class Terrain {
         ...atmo, tH: { value: d.inner.texture() }, tHo: { value: d.outer ? d.outer.texture() : blank }, tN: { value: d.inner.normals() }, tNo: { value: d.outer ? d.outer.normals() : blank },
         tC: { value: d.tex.inner }, tCo: { value: d.tex.outer ?? blank }, tW: { value: d.tex.water }, tWo: { value: d.tex.waterOuter ?? blank }, tD: { value: noise },
         uSize: { value: d.inner.size }, uSizeO: { value: d.outer?.size ?? 1 }, uOuter: { value: d.outer ? 1 : 0 }, uDetail: { value: this.detail },
-        uFarH: { value: d.def.farHeight }, uFarC: { value: new Color().setRGB(...d.def.farColor) }, uSeaC: { value: new Color().setRGB(...d.def.seaColor) }, uFarSea: { value: d.def.sea ? 1 : 0 },
+        uFarH: { value: d.def.farHeight }, uFarC: { value: new Color().setRGB(...d.def.farColor) }, uSeaC: { value: new Color().setRGB(...d.def.seaColor) }, uFarSea: { value: d.def.sea ? 1 : 0 }, uSand: { value: d.def.sand ? 1 : 0 },
       },
       vertexShader: /* glsl */`
         in vec4 node; out vec3 vP;
@@ -53,7 +53,7 @@ export class Terrain {
         }`,
       fragmentShader: /* glsl */`
         precision highp float; in vec3 vP; out vec4 outC;
-        uniform sampler2D tN, tNo, tC, tCo, tW, tWo, tD; uniform float uSize, uSizeO, uOuter, uFarSea; uniform vec3 uFarC, uSeaC;
+        uniform sampler2D tN, tNo, tC, tCo, tW, tWo, tD; uniform float uSize, uSizeO, uOuter, uFarSea, uSand; uniform vec3 uFarC, uSeaC;
         ${ATMO_GLSL}
         vec3 nrm(vec4 t) { vec2 n = (t.xy * 255.0 - 128.0) / 127.0; return vec3(n.x, sqrt(max(0.0, 1.0 - dot(n, n))), n.y); }
         #define gl_FragColor outC
@@ -72,7 +72,7 @@ export class Terrain {
           // vegetação recebe relevo de copa; solo/rocha recebem granulação
           float veg = smoothstep(0.95, 1.25, c.g / max(0.5 * (c.r + c.b), 0.004)) * (1.0 - smoothstep(0.1, 0.3, lum));
           float gr = (n1.b - 0.5) * 0.9 * near + (n2.a - 0.5) * 0.8 * vnear + (n3.b - 0.5) * 0.22;
-          c = c * (1.0 + gr * mix(0.75, 1.25, veg)) * 1.28 + 0.004; float snow = smoothstep(0.3, 0.8, lum); c = mix(c, vec3(dot(c, vec3(0.3333))) * vec3(0.97, 1.0, 1.04), 0.7 * snow) * (1.0 - 0.46 * snow); // neve não satura
+          c = c * (1.0 + gr * mix(0.75, 1.25, veg)) * 1.28 + 0.004; float snow = smoothstep(0.3, 0.8, lum); c = mix(c, vec3(dot(c, vec3(0.3333))) * vec3(0.97, 1.0, 1.04), 0.7 * snow * (1.0 - uSand)) * (1.0 - mix(0.46, 0.4, uSand) * snow); // neve não satura; areia mantém a cor
           N = normalize(N + vec3(n1.r - 0.5, 0.0, n1.g - 0.5) * near * mix(0.25, 0.9, veg));
           float ndl = max(dot(N, uSunDir), 0.0);
           // a foto já traz sombreamento próprio: suaviza o sol calculado para não escurecer duas vezes

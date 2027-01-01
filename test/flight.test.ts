@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Flight, isa, G } from '../src/sim/flight.ts';
-import { SPECS, type AircraftId } from '../src/sim/specs.ts';
+import { AIRCRAFT_ORDER, SPECS, type AircraftId } from '../src/sim/specs.ts';
 
 const KT = 0.514444, flat = { height: () => 0, isWater: () => false, obstacle: () => -Infinity };
 const mk = (id: AircraftId, h = 1000) => { const f = new Flight(SPECS[id], flat); f.pos.y = h; f.gearDown = f.s.gearFixed; return f; };
@@ -118,4 +118,15 @@ for (const id of ['gripen', 'f22'] as const) test(`${id}: chegar um pouco rápid
     });
     assert.equal(l.crashed, null, `vref+${extra}, arredondando a ${(v * k).toFixed(0)} m`);
   }
+});
+
+test('pista de Lukla (527 m, descendo, a 2.845 m): todos decolam, menos o E195', () => {
+  for (const id of AIRCRAFT_ORDER) {
+    const s = SPECS[id], f = new Flight(s, { height: (_x, z) => 2845 + z * 0.118, isWater: () => false, obstacle: () => -Infinity }); f.setFlaps(1); f.flap = 1; f.placeOnGround(0, 0, 0); f.ctl.throttle = 1; let d = 0;
+    while (f.time < 60 && f.agl < 8 && !f.crashed) { f.ctl.pitch = f.ias > s.vr * 0.98 ? 0.35 : 0; f.update(0.02); if (f.onGround) d = -f.pos.z; }
+    console.log(`  ${id}: ${d.toFixed(0)} m`); assert.equal(f.crashed, null); if (id === 'e195') assert.ok(d > 900); else assert.ok(d < 500, `${id} usou ${d} m`);
+  }
+});
+test('corrida de decolagem informada no menu confere com a física', () => {
+  for (const id of AIRCRAFT_ORDER) { const s = SPECS[id], f = new Flight(s, flat); f.setFlaps(1); f.flap = 1; f.placeOnGround(0, 0, 0); f.ctl.throttle = 1; let d = 0; while (f.time < 60 && f.agl < 8) { f.ctl.pitch = f.ias > s.vr * 0.98 ? 0.35 : 0; f.update(0.02); if (f.onGround) d = -f.pos.z; } within(d / s.run, 0.85, 1.15, `${id} corrida medida/informada`); }
 });
