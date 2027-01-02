@@ -299,9 +299,9 @@ export class Game {
     this.setup = s;
     this.applyQuality();
     this.reset();
-    this.place(0, true);
     this.terrain!.update(this.camera);
     await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
+    this.renderer.render(this.scene, this.camera); // texturas e geometria sobem para a GPU ainda na tela de carregamento
     onProgress(1);
   }
 
@@ -315,6 +315,8 @@ export class Game {
     this.wasIn = null;
     this.cq.copy(f.viewQ);
     this.shake = 0;
+    // a câmera vai antes: a mata é plantada em volta dela, e isso não pode cair num quadro do voo
+    this.place(0, true);
     this.trees?.update(this.camera);
   }
 
