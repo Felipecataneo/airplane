@@ -55,7 +55,7 @@ O modo "inclinar o celular" exige HTTPS (funciona na Vercel, não em `http://192
 
 ## Medir desempenho
 
-Abra com `?debug` no endereço: aparece um medidor de quadros por segundo, e **Copiar** gera um relatório com aparelho, resolução e tempos. O jogo baixa a qualidade sozinho quando o quadro passa de 22 ms.
+Abra com `?debug` no endereço: aparece um medidor de quadros por segundo, e **Copiar** gera um relatório com aparelho, resolução, tempos e os cinco piores quadros (`s` = segundo do voo, `ms` = duração). O jogo baixa a qualidade sozinho quando o quadro passa de 22 ms.
 
 ## Estrutura
 

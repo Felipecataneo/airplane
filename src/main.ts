@@ -770,6 +770,7 @@ function loop(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000 || 0.016);
   last = now;
   n++;
+  if (state === 'menu' || state === 'loading') perf?.restart();
   if (state === 'menu') {
     drag.yaw = input.look.yaw;
     drag.pitch = input.look.pitch;
