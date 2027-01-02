@@ -6,10 +6,10 @@ const PAD: Record<number, string> = { 1: 'gear', 2: 'flap-', 3: 'flap+', 8: 'cam
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 
-/** No chão, o manche (ou o celular inclinado) também vira a roda do nariz: folga no centro e curva suave. */
-export function groundYaw(x: number) {
+/** No chão, o manche (ou o celular inclinado) também vira a roda do nariz. Correções pequenas valem por inteiro; o máximo cai com a velocidade (m/s), senão o polegar no fim do curso tomba o avião. */
+export function groundYaw(x: number, v = 0) {
   const a = Math.max(0, Math.abs(x) - 0.02) / 0.98;
-  return Math.sign(x) * a * (0.7 + 0.3 * a);
+  return Math.sign(x) * Math.min(a * (0.7 + 0.3 * a), 1 / (1 + (v / 14) ** 2));
 }
 
 /** Manche virtual, manete, pedais, inclinação do aparelho e teclado -> comandos da aeronave. */
@@ -299,8 +299,8 @@ export class Input {
     }
     f.ctl.roll = clamp(x, -1, 1);
     f.ctl.pitch = clamp(this.invert ? -y : y, -1, 1);
-    this.steer = f.onGround && (f.assist || tilt) ? Math.min(1, this.steer + dt * 1.5) : 0;
-    f.ctl.yaw = clamp(this.rud.v + this.kr + this.pad.yaw + groundYaw(f.ctl.roll) * this.steer, -1, 1);
+    this.steer = f.onGround ? Math.min(1, this.steer + dt * 1.5) : 0;
+    f.ctl.yaw = clamp(this.rud.v + this.kr + this.pad.yaw + groundYaw(f.ctl.roll, f.ias) * this.steer, -1, 1);
     f.ctl.throttle = this.throttle;
     f.ctl.brake = this.brake || this.pad.brake || k('b', ' ') > 0;
   }
