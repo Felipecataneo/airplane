@@ -533,7 +533,10 @@ async function fly(l: Lesson | null = null, m: Mission | null = null) {
     : l
       ? l.about
       : {
-          pista: `Motor a 100%. Perto de ${kt(s.vr)} nós, puxe o manche de leve e deixe o avião subir.`,
+          pista:
+            prefs.mode === 'inclinar'
+              ? `Segure o celular como for confortável: essa posição vira o centro. Na pista, gire para os lados para dirigir. Perto de ${kt(s.vr)} nós, incline a tela para você.`
+              : `Motor a 100%. Perto de ${kt(s.vr)} nós, puxe o manche de leve e deixe o avião subir.`,
           final: `Mantenha cerca de ${kt(s.vref)} nós apontando para a cabeceira. Duas luzes brancas e duas vermelhas ao lado da pista: rampa certa.`,
           ar: 'Arraste a tela para olhar em volta. Com dois dedos, aproxime ou afaste a câmera.',
         }[cur.start];
