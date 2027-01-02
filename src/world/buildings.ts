@@ -175,7 +175,7 @@ export class Buildings {
           float warm = h1(s), lum = 0.34 + 0.3 * h1(s + 3.0);
           vec3 wall = mix(vec3(1.0, 0.96, 0.9), mix(vec3(1.0, 0.86, 0.68), vec3(0.86, 0.9, 0.95), step(0.6, warm)), h1(s + 7.0)) * lum, c; vec3 spec = vec3(0.0), glow = vec3(0.0);
           #ifdef TOWN
-          wall = uWall[int(h1(s + 7.0) * 3.99)] * (0.88 + 0.24 * warm); if (vF.y > 2.9 && h1(s + 13.0) < uWood) wall = vec3(0.2, 0.105, 0.05) * (0.7 + 0.7 * warm);
+          wall = uWall[int(h1(s + 7.0) * 3.99)] * (0.88 + 0.24 * warm); if (vF.y > 2.9 && vH < 9.5 && h1(s + 13.0) < uWood) wall = vec3(0.2, 0.105, 0.05) * (0.7 + 0.7 * warm);
           #endif
           if (N.y > 0.5) {
             vec3 tile = vec3(0.40, 0.19, 0.11) * (0.7 + 0.5 * h1(s + 5.0)), slab = vec3(0.34, 0.33, 0.31) * (0.6 + 0.7 * h1(s + 9.0));

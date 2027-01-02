@@ -63,6 +63,7 @@ Abra com `?debug` no endereço: aparece um medidor de quadros por segundo, e **C
 - `src/world/`: relevo, céu, água, prédios, aeroportos.
 - `src/aircraft/`: modelos 3D gerados por código.
 - `src/ui/`, `src/game.ts`, `src/main.ts`: comandos, painel, câmeras e menu.
+- `src/world/foliage.ts`, `trees.ts`: árvores pintadas por código ao carregar e plantadas onde a foto é verde.
 - `src/start.ts`: posição inicial e vento, usados pelo jogo e pelos testes.
 - `tools/bake/`: scripts Python que geram `public/scenes/` a partir dos dados abertos. Só são necessários para criar ou refazer cenários.
 
@@ -76,6 +77,7 @@ O código TypeScript é formatado com Prettier (`npm run format`); o CI confere.
 - Posição e tamanho dos prédios são reais; a altura só é medida em parte do Rio, dos Alpes e do Grand Canyon, e nos outros é estimada. Cor e telhado seguem o costume do lugar, não cada casa.
 - À noite, as luzes das ruas vêm da malha viária, não de medição.
 - Painel 3D só no Cessna; nos demais, a cabine mostra o HUD.
+- Árvores não são reais uma a uma: o lugar vem do verde da foto, e a espécie, do cenário.
 - Coeficientes aerodinâmicos são estimados e calibrados pelo desempenho publicado. Serve para jogar, não para treinar.
 - Não há consumo de combustível nem controle de tráfego aéreo.
 - O desempenho em celulares reais ainda não foi medido de forma sistemática.

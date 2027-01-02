@@ -1,6 +1,7 @@
 import type { RouteDef } from '../sim/routes.ts';
 
 // Cenários. Coordenadas locais em metros: x = leste, z = sul, origem no centro da imagem de satélite.
+export type TreeKind = 'conifer' | 'broad' | 'shrub';
 export type SceneId = 'rio' | 'alps' | 'canyon' | 'noronha' | 'himalaia' | 'lencois' | 'lofoten' | 'santorini';
 export interface RunwayDef {
   a: [number, number];
@@ -29,7 +30,9 @@ export interface SceneDef {
   town?: { pitch: number; wood?: number; walls: Rgb[]; roofs: Rgb[] };
   free: { x: number; z: number; alt: number; hdg: number; altHigh: number }; // início no ar (alt em m acima do mar)
   trees: [number, number, number]; // limiar: brilho máx., verde mínimo relativo, densidade
-  treeKind: 'conifer' | 'broad' | 'shrub';
+  treeKind: TreeKind;
+  /** parte das árvores que é palmeira */
+  palms?: number;
   latitude: number;
   traffic: RouteDef[];
 }
@@ -58,6 +61,7 @@ export const SCENES: Record<SceneId, SceneDef> = {
     free: { x: 9500, z: 8200, alt: 450, altHigh: 1500, hdg: -52 * D },
     trees: [0.1, 1.15, 0.75],
     treeKind: 'broad',
+    palms: 0.08,
     latitude: -22.9,
     traffic: [
       {
@@ -237,6 +241,7 @@ export const SCENES: Record<SceneId, SceneDef> = {
     },
     trees: [0.16, 1.1, 0.6],
     treeKind: 'broad',
+    palms: 0.12,
     latitude: -3.85,
     traffic: [
       {
@@ -330,7 +335,8 @@ export const SCENES: Record<SceneId, SceneDef> = {
       ],
     },
     trees: [0.1, 1.12, 0.55],
-    treeKind: 'shrub',
+    treeKind: 'broad',
+    palms: 0.3,
     latitude: -2.6,
     traffic: [
       {
