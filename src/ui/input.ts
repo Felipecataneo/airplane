@@ -6,6 +6,12 @@ const PAD: Record<number, string> = { 1: 'gear', 2: 'flap-', 3: 'flap+', 8: 'cam
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 
+/** No chão, o manche (ou o celular inclinado) também vira a roda do nariz: folga no centro e curva suave. */
+export function groundYaw(x: number) {
+  const a = Math.max(0, Math.abs(x) - 0.02) / 0.98;
+  return Math.sign(x) * a * (0.7 + 0.3 * a);
+}
+
 /** Manche virtual, manete, pedais, inclinação do aparelho e teclado -> comandos da aeronave. */
 export class Input {
   mode: InputMode = 'toque';
@@ -23,7 +29,9 @@ export class Input {
   /** há um controle em uso (o último comando veio dele) */
   padOn = false;
   private pad = { x: 0, y: 0, yaw: 0, brake: false, held: new Set<number>() };
-  private tilt = { x: 0, y: 0, t0: null as number | null, raw: 0, ok: false };
+  private tilt = { x: 0, y: 0, t0: null as number | null, x0: 0, raw: 0, side: 0, ok: false };
+  /** quanto o manche já dirige no chão, 0 a 1: entra aos poucos para o toque não virar o avião de repente */
+  private steer = 0;
 
   constructor() {
     this.drag($('#stick'), 'stick');
@@ -113,10 +121,13 @@ export class Input {
     this.look.zoom = 1;
     this.brake = false;
     this.tilt.t0 = null;
+    this.steer = 0;
     this.paint();
   }
   calibrate() {
     this.tilt.t0 = this.tilt.raw;
+    // o centro lateral segue a mão, mas só até uns 7°: além disso o aparelho está mesmo virado
+    this.tilt.x0 = clamp(this.tilt.side, -0.12, 0.12);
   }
 
   async enableTilt(): Promise<boolean> {
@@ -150,10 +161,11 @@ export class Input {
       sx = gx * Math.cos(a) - gy * Math.sin(a),
       sy = gx * Math.sin(a) + gy * Math.cos(a);
     this.tilt.raw = Math.atan2(-gz, -sy);
-    if (this.tilt.t0 === null) this.tilt.t0 = this.tilt.raw;
+    this.tilt.side = Math.asin(clamp(sx, -1, 1));
+    if (this.tilt.t0 === null) this.calibrate();
     const dz = (v: number) => (Math.abs(v) < 0.05 ? 0 : (v - Math.sign(v) * 0.05) / 0.95);
-    this.tilt.x = dz(clamp(Math.asin(clamp(sx, -1, 1)) / 0.55, -1, 1));
-    this.tilt.y = dz(clamp((this.tilt.t0 - this.tilt.raw) / 0.42, -1, 1));
+    this.tilt.x = dz(clamp((this.tilt.side - this.tilt.x0) / 0.55, -1, 1));
+    this.tilt.y = dz(clamp((this.tilt.t0! - this.tilt.raw) / 0.42, -1, 1));
   }
 
   private drag(el: HTMLElement, kind: 'stick' | 'rudder' | 'throttle') {
@@ -287,7 +299,8 @@ export class Input {
     }
     f.ctl.roll = clamp(x, -1, 1);
     f.ctl.pitch = clamp(this.invert ? -y : y, -1, 1);
-    f.ctl.yaw = clamp(this.rud.v + this.kr + this.pad.yaw, -1, 1);
+    this.steer = f.onGround && (f.assist || tilt) ? Math.min(1, this.steer + dt * 1.5) : 0;
+    f.ctl.yaw = clamp(this.rud.v + this.kr + this.pad.yaw + groundYaw(f.ctl.roll) * this.steer, -1, 1);
     f.ctl.throttle = this.throttle;
     f.ctl.brake = this.brake || this.pad.brake || k('b', ' ') > 0;
   }

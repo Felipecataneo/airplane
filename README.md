@@ -51,6 +51,8 @@ O modo "inclinar o celular" exige HTTPS (funciona na Vercel, não em `http://192
 | P / R | pausa / recomeçar |
 | Page Up / Page Down | compensador (pilotagem realista) |
 
+**No chão**, o manche ou o celular inclinado também vira a roda do nariz. Na pilotagem realista com o manche da tela, use o leme. O centro da inclinação é a posição do celular ao começar; pausar e voltar refaz.
+
 **Controle (gamepad):** direcional esquerdo no manche, direito para olhar, LT/RT na potência, LB/RB no leme, A no freio, B no trem, X/Y no flape, direcional digital no compensador, View na câmera e Menu na pausa.
 
 ## Medir desempenho

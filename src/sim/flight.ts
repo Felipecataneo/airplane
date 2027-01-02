@@ -97,6 +97,9 @@ export class Flight {
   private airborneT = 0;
   private gammaHold: number | null = null;
   private hdgHold: number | null = null;
+  /** por onde passa a linha que a assistência segue no chão */
+  private lineX = 0;
+  private lineZ = 0;
   private neutralT = 1;
   private bankHold: number | null = null;
   private gust = [0, 0, 0, 0];
@@ -285,6 +288,7 @@ export class Flight {
     this.gear = 1;
     this.parked = true;
     this.onGround = true;
+    this.hdgHold = null;
     this.airborneT = 0;
     this.ctl.throttle = 0;
     this.n1 = 0;
@@ -414,6 +418,15 @@ export class Flight {
     // --- leis de comando ---
     const ex = (x: number) => x * (0.45 + 0.55 * Math.abs(x));
     const law = this.assist || s.fbw;
+    // no chão, sem pedal, segue em linha reta desde parado: esperar ganhar velocidade fixava um rumo já torto pelo vento
+    if (law && this.onGround && Math.abs(c.yaw) < 0.03) {
+      if (this.hdgHold === null) {
+        // em velocidade, vale o rumo em que as rodas correm: depois de um pouso com vento de través o nariz vem torto
+        this.hdgHold = this.vel.length() > 8 ? Math.atan2(this.vel.x, -this.vel.z) : this.heading;
+        this.lineX = this.pos.x;
+        this.lineZ = this.pos.z;
+      }
+    } else this.hdgHold = null;
     let de: number, da: number, dr: number;
     if (law && V > 12) {
       const o = this.lawRates(ex(c.pitch), ex(c.roll), c.yaw, V, CL * qS);
@@ -498,9 +511,7 @@ export class Flight {
         if (g.steer) {
           const st =
             (c.yaw * 0.9 * (this.assist ? 1 : 0.8)) / (1 + (gs / 7) ** 1.6) +
-            (this.assist && this.hdgHold !== null
-              ? clamp(Math.atan2(Math.sin(this.hdgHold - this.heading), Math.cos(this.hdgHold - this.heading)) - this.r * 0.25, -0.06, 0.06)
-              : 0);
+            (this.assist ? clamp(this.lineError() - this.r * 0.25, -0.06, 0.06) : 0);
           this.fwd.applyAxisAngle(this.n, -st);
         }
         this.fwd.addScaledVector(this.n, -this.fwd.dot(this.n)).normalize();
@@ -574,6 +585,15 @@ export class Flight {
     this.propRpm += ((this.engineOut ? Math.min(0.35, V / 180) : 0.3 + 0.7 * this.n1) * s.engine.rpm - this.propRpm) * dt * 2;
   }
 
+  /** quanto virar para voltar à linha seguida no chão, rad; 0 quando o piloto dirige */
+  private lineError() {
+    if (this.hdgHold === null) return 0;
+    const h = this.hdgHold,
+      off = (this.pos.x - this.lineX) * Math.cos(h) + (this.pos.z - this.lineZ) * Math.sin(h),
+      e = h - clamp(off * 0.012, -0.05, 0.05) - this.heading;
+    return Math.atan2(Math.sin(e), Math.cos(e));
+  }
+
   /** Fly-by-wire / assistência: converte manche em taxas desejadas, com proteção de envelope. */
   private lawRates(sp: number, sr: number, yaw: number, V: number, lift: number) {
     const s = this.s,
@@ -645,13 +665,7 @@ export class Flight {
     const aMax = s.engine.vector && !this.assist && !this.onGround ? aLim + (Math.PI / 3 - aLim) * smooth(0.3, 0.9, sp) : aLim;
     q = clamp(q, qPath - 2.5 * (this.alpha + aLim * 0.6), qPath + 2.5 * (aMax - this.alpha));
     // guinada coordenada (derrapagem zero), pedal comanda derrapagem
-    let hold = 0;
-    if (this.onGround && Math.abs(yaw) < 0.03) {
-      // em velocidade, segue o rumo em que as rodas correm: depois de um pouso com vento de través o nariz vem torto
-      if (this.hdgHold === null) this.hdgHold = this.vel.length() > 8 ? Math.atan2(this.vel.x, -this.vel.z) : this.heading;
-      hold = Math.atan2(Math.sin(this.hdgHold - this.heading), Math.cos(this.hdgHold - this.heading));
-    } else this.hdgHold = null;
-    const r = this.onGround ? yaw * 0.25 + hold * 1.5 : (G / V) * Math.sin(bank) * ct + 1.6 * (this.beta + yaw * 0.14);
+    const r = this.onGround ? yaw * 0.25 + this.lineError() * 1.5 : (G / V) * Math.sin(bank) * ct + 1.6 * (this.beta + yaw * 0.14);
     return { p, q, r };
   }
 
