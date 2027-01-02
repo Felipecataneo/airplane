@@ -7,8 +7,9 @@ import { challengeUrl, type Mission, MISSIONS, MissionRun, readChallenge, starsO
 import { Flight } from '../src/sim/flight.ts';
 import { SPECS } from '../src/sim/specs.ts';
 import { placeStart, stripOf } from '../src/start.ts';
+import { readBuildings } from '../src/world/buildings.ts';
 import { decode, type Meta, Relief } from '../src/world/data.ts';
-import { SCENES, type SceneId } from '../src/world/scenes.ts';
+import { SCENE_ORDER, SCENES, type SceneId } from '../src/world/scenes.ts';
 
 const KT = 1.94384,
   FPM = 196.85,
@@ -31,6 +32,10 @@ function relief(id: SceneId): Relief {
     water = (u: number, v: number) =>
       def.sea && inner[Math.round(cl(v, 0, 1) * (n - 1)) * n + Math.round(cl(u, 0, 1) * (n - 1))] < 0.6 ? 255 : 0;
   cache.set(id, (r = new Relief(def, meta, inner, meta.layers.outer ? h('outer') : null, water)));
+  // com os prédios no caminho, como no jogo
+  const b = gunzipSync(readFileSync(new URL('buildings.bin', d)));
+  assert.equal(b.length, meta.buildings! * 8, `${id}: tamanho de buildings.bin`);
+  readBuildings(r, b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, meta.buildings!);
   return r;
 }
 
@@ -214,3 +219,23 @@ test('ids únicos, pistas certas e anéis acima do chão', () => {
       }
   }
 });
+
+for (const id of SCENE_ORDER)
+  test(`cenário ${id}: nenhum prédio na pista nem na rampa de pouso`, () => {
+    const d = relief(id);
+    for (const a of SCENES[id].airports) {
+      const r = d.runways[a.runway];
+      for (const end of a.land !== undefined ? [a.land] : ([0, 1] as const)) {
+        const [x0, z0, el, s] = end ? [r.b[0], r.b[1], r.hb, 1] : [r.a[0], r.a[1], r.ha, -1];
+        let worst = 1e9,
+          at = 0;
+        for (let t = -r.len; t < 1500; t += 4)
+          for (let o = -18; o <= 18; o += 4) {
+            const top = d.obstacle(x0 + r.dx * t * s - r.dz * o, z0 + r.dz * t * s + r.dx * o),
+              room = (t < 0 ? 0 : el + 10 + t * 0.045) - top;
+            if (t < 0 ? top > -Infinity : room < worst) ((worst = t < 0 ? -1 : room), (at = t));
+          }
+        assert.ok(worst > 2, `${a.name}, cabeceira ${end}: prédio a ${at} m, folga ${worst.toFixed(1)} m`);
+      }
+    }
+  });

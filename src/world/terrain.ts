@@ -149,12 +149,17 @@ export class Terrain {
           c = c * (1.0 + gr * mix(0.75, 1.25, veg)) * 1.28 + 0.004; float snow = smoothstep(0.3, 0.8, lum); c = mix(c, vec3(dot(c, vec3(0.3333))) * vec3(0.97, 1.0, 1.04), 0.7 * snow * (1.0 - uSand)) * (1.0 - mix(0.46, 0.4, uSand) * snow); // neve não satura; areia mantém a cor
           // --- solo visto de perto: textura de grama, terra, areia ou rocha; a foto continua mandando na cor ---
           // cada leitura só acontece se aquele material aparece no pixel: rente ao chão este trecho cobre quase a tela toda
-          vec2 px = dFdx(p), py = dFdy(p); float st = fwidth(vP.y), slope = 1.0 - N.y, close = 1.0 - smoothstep(uClose * 0.5, uClose + 1.0, dist); vec3 bump = vec3(0.0);
+          vec2 px = dFdx(p), py = dFdy(p); float slope = 1.0 - N.y, close = 1.0 - smoothstep(uClose * 0.5, uClose + 1.0, dist); vec3 bump = vec3(0.0);
           if (close > 0.0) {
             float rock = smoothstep(0.16, 0.34, slope + cut * 0.12) * (1.0 - veg), pale = max(uSand * smoothstep(0.16, 0.3, lum), snow), soil = 1.0 - veg - rock; vec3 m = vec3(0.0); float sum = 0.0;
             if (veg > 0.08) { m += veg * textureGrad(tM, vec3(p / 5.3, 0.0), px / 5.3, py / 5.3).rgb; sum += veg; }
             if (soil > 0.08) { m += soil * textureGrad(tM, vec3(p / 7.1, pale > 0.5 ? 1.0 : 3.0), px / 7.1, py / 7.1).rgb; sum += soil; }
-            if (rock > 0.08) { vec2 face = vec2(dot(p, normalize(vec2(-N.z, N.x) + 1e-4)), vP.y); m += rock * textureGrad(tM, vec3(face / 19.0, 2.0), vec2(length(px) + length(py), 0.0) / 19.0, vec2(0.0, st) / 19.0).rgb; sum += rock; }
+            if (rock > 0.08) { // dois planos fixos: girar o plano com a normal dava moiré longe do centro do mapa
+              float ew = smoothstep(0.42, 0.58, abs(N.x) / (abs(N.x) + abs(N.z) + 1e-4)); vec3 r = vec3(0.0);
+              if (ew < 1.0) r += (1.0 - ew) * textureGrad(tM, vec3(vec2(p.x, vP.y) / 19.0, 2.0), vec2(px.x, dFdx(vP.y)) / 19.0, vec2(py.x, dFdy(vP.y)) / 19.0).rgb;
+              if (ew > 0.0) r += ew * textureGrad(tM, vec3(vec2(p.y, vP.y) / 19.0, 2.0), vec2(px.y, dFdx(vP.y)) / 19.0, vec2(py.y, dFdy(vP.y)) / 19.0).rgb;
+              m += rock * r; sum += rock;
+            }
             m /= max(sum, 0.01); c *= mix(1.0, 0.25 + 1.5 * m.b, close * mix(1.0, 0.45, pale)); bump = vec3(m.r - 0.5, 0.0, m.g - 0.5) * close * mix(0.9, 1.3, rock);
           }
           // --- pátios, táxis e ruas em volta dos aeroportos ---

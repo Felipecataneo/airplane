@@ -4,17 +4,12 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
-  ConeGeometry,
   CylinderGeometry,
   DoubleSide,
   Group,
-  IcosahedronGeometry,
-  InstancedMesh,
   Matrix4,
   Mesh,
-  MeshLambertMaterial,
   MeshStandardMaterial,
-  Object3D,
   type PerspectiveCamera,
   Points,
   Quaternion,
@@ -261,7 +256,6 @@ export class Airports {
         }),
       ),
     );
-    if (data.def.hangars) this.hangars(data);
   }
 
   /** Linha amarela no eixo das pistas de táxi e luzes azuis nas bordas. */
@@ -326,42 +320,6 @@ export class Airports {
     );
     m.renderOrder = 1;
     this.group.add(m);
-  }
-
-  private hangars(data: SceneData) {
-    const H = data.def.hangars!,
-      r = data.runways[H.runway],
-      wall: BufferGeometry[] = [],
-      roof: BufferGeometry[] = [];
-    const place = (g: BufferGeometry, t: number, s: number, dy = 0) => {
-      const x = r.a[0] + r.dx * t - r.dz * s * H.side,
-        z = r.a[1] + r.dz * t + r.dx * s * H.side;
-      g.rotateY(-Math.atan2(r.dz, r.dx));
-      g.translate(x, data.terrain(x, z) + dy, z);
-      return g;
-    };
-    for (let i = 0; i < H.count; i++) {
-      const t = r.len * H.along + i * 52,
-        s = r.width / 2 + 165;
-      wall.push(place(new BoxGeometry(40, 10, 32).toNonIndexed(), t, s, 4));
-      const c = new CylinderGeometry(20.4, 20.4, 33, 20, 1, false, -Math.PI / 2, Math.PI).toNonIndexed();
-      c.rotateX(-Math.PI / 2);
-      c.scale(1, 0.32, 1);
-      roof.push(place(c, t, s, 9));
-    }
-    const t = r.len * H.along - 60,
-      s = r.width / 2 + 150;
-    wall.push(place(new CylinderGeometry(3, 3.6, 22, 12).toNonIndexed(), t, s, 10));
-    roof.push(place(new CylinderGeometry(5.4, 4.2, 4.5, 8).toNonIndexed(), t, s, 23));
-    const add = (g: BufferGeometry[], c: number, ro: number) =>
-      this.group.add(
-        new Mesh(
-          mergeGeometries(g)!,
-          withAtmosphere(new MeshStandardMaterial({ color: c, roughness: ro, metalness: 0.1, side: DoubleSide })),
-        ),
-      );
-    add(wall, 0xc9c6bc, 0.8);
-    add(roof, 0x6f7f86, 0.5);
   }
 
   update(cam: PerspectiveCamera) {
@@ -468,96 +426,3 @@ export function rioLandmarks(data: SceneData): Group {
 
 // ---------- árvores ----------
 /** Árvores em volta da câmera, só onde a foto de satélite mostra vegetação. */
-export class Trees {
-  readonly mesh: InstancedMesh;
-  private readonly data: SceneData;
-  private last = new Vector3(1e9, 0, 0);
-  private readonly max: number;
-  private readonly o = new Object3D();
-  private readonly c = new Color();
-  constructor(data: SceneData, max: number) {
-    this.data = data;
-    this.max = max;
-    const k = data.def.treeKind,
-      parts: BufferGeometry[] = [];
-    if (k === 'conifer') {
-      for (const [y, r, h] of [
-        [0.42, 0.24, 0.62],
-        [0.72, 0.16, 0.5],
-      ]) {
-        const c = new ConeGeometry(r, h, 6, 1, true).toNonIndexed();
-        c.translate(0, y, 0);
-        parts.push(c);
-      }
-    } else {
-      const a = new IcosahedronGeometry(0.42, 1);
-      a.scale(1, k === 'shrub' ? 0.8 : 0.72, 1);
-      a.translate(0, k === 'shrub' ? 0.35 : 0.55, 0);
-      parts.push(a.index ? a.toNonIndexed() : a);
-      if (k === 'broad') {
-        const t = new CylinderGeometry(0.03, 0.045, 0.5, 5).toNonIndexed();
-        t.translate(0, 0.25, 0);
-        parts.push(t);
-      }
-    }
-    const g = mergeGeometries(parts)!;
-    g.computeVertexNormals();
-    this.mesh = new InstancedMesh(g, withAtmosphere(new MeshLambertMaterial({ color: 0xffffff })), max);
-    this.mesh.frustumCulled = false;
-    this.mesh.count = 0;
-    this.mesh.setColorAt(0, this.c);
-  }
-  update(cam: PerspectiveCamera) {
-    const p = cam.position,
-      agl = p.y - this.data.terrain(p.x, p.z),
-      R = 1500;
-    if (agl > 1400) {
-      this.mesh.count = 0;
-      this.last.set(1e9, 0, 0);
-      return;
-    }
-    if (Math.hypot(p.x - this.last.x, p.z - this.last.z) < 90) return;
-    this.last.copy(p);
-    const d = this.data,
-      [maxL, minG, dens] = d.def.trees,
-      kind = d.def.treeKind,
-      step = Math.sqrt((Math.PI * R * R * dens) / this.max) * 1.0,
-      S = Math.max(13, step),
-      i0 = Math.floor((p.x - R) / S),
-      j0 = Math.floor((p.z - R) / S),
-      nn = Math.ceil((2 * R) / S);
-    let n = 0;
-    for (let j = j0; j < j0 + nn && n < this.max; j++)
-      for (let i = i0; i < i0 + nn && n < this.max; i++) {
-        const r = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1,
-          r2 = (r * 977.3) % 1,
-          r3 = (r * 3571.7) % 1;
-        const x = (i + r) * S,
-          z = (j + r2) * S,
-          dd = Math.hypot(x - p.x, z - p.z);
-        if (dd > R || r3 > dens) continue;
-        const [cr, cg, cb] = d.colorAt(x, z),
-          L = (cr * 0.3 + cg * 0.55 + cb * 0.15) / 255;
-        if (L > maxL * 2.6 || L < 0.03 || cg < minG * Math.max(cr, cb)) continue;
-        if (d.isWater(x, z) || d.runwayAt(x, z, 130)) continue;
-        const h = (kind === 'conifer' ? 17 : kind === 'broad' ? 11 : 5.5) * (0.65 + r2 * 0.7),
-          f = Math.min(1, (R - dd) / 350);
-        this.o.position.set(x, d.terrain(x, z) - 0.4, z);
-        this.o.rotation.y = r * 6.28;
-        this.o.scale.set(h * (0.9 + r3 * 0.3), h * f, h * (0.9 + r3 * 0.3));
-        this.o.updateMatrix();
-        this.mesh.setMatrixAt(n, this.o.matrix);
-        this.c.setRGB(cr / 255, cg / 255, cb / 255, SRGBColorSpace).multiplyScalar(2.1 + r * 1.1);
-        this.mesh.setColorAt(n, this.c);
-        n++;
-      }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.instanceColor!.needsUpdate = true;
-  }
-  dispose() {
-    this.mesh.geometry.dispose();
-    (this.mesh.material as MeshLambertMaterial).dispose();
-    this.mesh.dispose();
-  }
-}

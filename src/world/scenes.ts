@@ -1,6 +1,7 @@
 import type { RouteDef } from '../sim/routes.ts';
 
 // Cenários. Coordenadas locais em metros: x = leste, z = sul, origem no centro da imagem de satélite.
+export type TreeKind = 'conifer' | 'broad' | 'shrub';
 export type SceneId = 'rio' | 'alps' | 'canyon' | 'noronha' | 'himalaia' | 'lencois' | 'lofoten' | 'santorini';
 export interface RunwayDef {
   a: [number, number];
@@ -10,6 +11,7 @@ export interface RunwayDef {
   width: number;
   asphalt: number;
 }
+type Rgb = [number, number, number];
 export interface SceneDef {
   id: SceneId;
   name: string;
@@ -24,10 +26,13 @@ export interface SceneDef {
   farColor: [number, number, number];
   farHeight: number;
   seaColor: [number, number, number];
-  hangars?: { runway: number; side: 1 | -1; along: number; count: number };
+  /** jeito das casas; sem isto (Rio), caixas de cidade. pitch = inclinação do telhado (0 = laje); wood = parte com madeira em cima */
+  town?: { pitch: number; wood?: number; walls: Rgb[]; roofs: Rgb[] };
   free: { x: number; z: number; alt: number; hdg: number; altHigh: number }; // início no ar (alt em m acima do mar)
   trees: [number, number, number]; // limiar: brilho máx., verde mínimo relativo, densidade
-  treeKind: 'conifer' | 'broad' | 'shrub';
+  treeKind: TreeKind;
+  /** parte das árvores que é palmeira */
+  palms?: number;
   latitude: number;
   traffic: RouteDef[];
 }
@@ -56,6 +61,7 @@ export const SCENES: Record<SceneId, SceneDef> = {
     free: { x: 9500, z: 8200, alt: 450, altHigh: 1500, hdg: -52 * D },
     trees: [0.1, 1.15, 0.75],
     treeKind: 'broad',
+    palms: 0.08,
     latitude: -22.9,
     traffic: [
       {
@@ -97,8 +103,23 @@ export const SCENES: Record<SceneId, SceneDef> = {
     farColor: [0.1, 0.11, 0.07],
     farHeight: 700,
     seaColor: [0.02, 0.09, 0.09],
-    hangars: { runway: 0, side: 1, along: 0.45, count: 5 },
     free: { x: 18500, z: 9000, alt: 3300, altHigh: 4700, hdg: 230 * D },
+    town: {
+      pitch: 0.55,
+      wood: 0.5,
+      walls: [
+        [0.62, 0.59, 0.52],
+        [0.55, 0.49, 0.38],
+        [0.66, 0.65, 0.62],
+        [0.5, 0.42, 0.33],
+      ],
+      roofs: [
+        [0.11, 0.1, 0.09],
+        [0.14, 0.13, 0.13],
+        [0.17, 0.1, 0.06],
+        [0.15, 0.12, 0.09],
+      ],
+    },
     trees: [0.13, 1.1, 0.95],
     treeKind: 'conifer',
     latitude: 46.1,
@@ -141,8 +162,23 @@ export const SCENES: Record<SceneId, SceneDef> = {
     farColor: [0.3, 0.17, 0.09],
     farHeight: 1700,
     seaColor: [0.05, 0.07, 0.04],
-    hangars: { runway: 0, side: 1, along: 0.78, count: 6 },
     free: { x: -12000, z: -4500, alt: 1950, altHigh: 2600, hdg: 96 * D },
+    town: {
+      pitch: 0.4,
+      wood: 0.3,
+      walls: [
+        [0.3, 0.19, 0.11],
+        [0.38, 0.28, 0.19],
+        [0.45, 0.38, 0.3],
+        [0.25, 0.17, 0.11],
+      ],
+      roofs: [
+        [0.11, 0.09, 0.07],
+        [0.14, 0.08, 0.05],
+        [0.15, 0.14, 0.12],
+        [0.09, 0.11, 0.07],
+      ],
+    },
     trees: [0.12, 0.78, 0.35],
     treeKind: 'shrub',
     latitude: 36.1,
@@ -187,10 +223,25 @@ export const SCENES: Record<SceneId, SceneDef> = {
     farColor: [0.01, 0.03, 0.06],
     farHeight: 0,
     seaColor: [0.004, 0.045, 0.085],
-    hangars: { runway: 0, side: 1, along: 0.17, count: 2 },
     free: { x: -7000, z: 1800, alt: 350, altHigh: 900, hdg: 66 * D },
+    town: {
+      pitch: 0.45,
+      walls: [
+        [0.68, 0.66, 0.6],
+        [0.66, 0.52, 0.28],
+        [0.35, 0.5, 0.52],
+        [0.62, 0.42, 0.3],
+      ],
+      roofs: [
+        [0.27, 0.12, 0.06],
+        [0.23, 0.1, 0.05],
+        [0.3, 0.15, 0.09],
+        [0.2, 0.19, 0.18],
+      ],
+    },
     trees: [0.16, 1.1, 0.6],
     treeKind: 'broad',
+    palms: 0.12,
     latitude: -3.85,
     traffic: [
       {
@@ -220,6 +271,21 @@ export const SCENES: Record<SceneId, SceneDef> = {
     farHeight: 3600,
     seaColor: [0.03, 0.13, 0.13],
     free: { x: -10600, z: 15500, alt: 3900, altHigh: 6800, hdg: 6 * D },
+    town: {
+      pitch: 0.4,
+      walls: [
+        [0.5, 0.48, 0.44],
+        [0.36, 0.32, 0.27],
+        [0.6, 0.58, 0.53],
+        [0.42, 0.37, 0.3],
+      ],
+      roofs: [
+        [0.04, 0.11, 0.23],
+        [0.05, 0.16, 0.11],
+        [0.24, 0.07, 0.05],
+        [0.2, 0.21, 0.22],
+      ],
+    },
     trees: [0.1, 1.06, 0.95],
     treeKind: 'conifer',
     latitude: 27.9,
@@ -252,10 +318,25 @@ export const SCENES: Record<SceneId, SceneDef> = {
     farColor: [0.05, 0.075, 0.035],
     farHeight: 5,
     seaColor: [0.015, 0.075, 0.075],
-    hangars: { runway: 0, side: 1, along: 0.3, count: 2 },
     free: { x: 13500, z: 6000, alt: 320, altHigh: 1100, hdg: 292 * D },
+    town: {
+      pitch: 0.42,
+      walls: [
+        [0.68, 0.64, 0.56],
+        [0.6, 0.45, 0.3],
+        [0.52, 0.6, 0.55],
+        [0.66, 0.55, 0.32],
+      ],
+      roofs: [
+        [0.29, 0.12, 0.07],
+        [0.24, 0.11, 0.06],
+        [0.31, 0.16, 0.1],
+        [0.22, 0.12, 0.07],
+      ],
+    },
     trees: [0.1, 1.12, 0.55],
-    treeKind: 'shrub',
+    treeKind: 'broad',
+    palms: 0.3,
     latitude: -2.6,
     traffic: [
       {
@@ -299,8 +380,22 @@ export const SCENES: Record<SceneId, SceneDef> = {
     farColor: [0.03, 0.05, 0.025],
     farHeight: 0,
     seaColor: [0.006, 0.035, 0.05],
-    hangars: { runway: 0, side: 1, along: 0.5, count: 2 },
     free: { x: 6500, z: -3500, alt: 650, altHigh: 1500, hdg: 232 * D },
+    town: {
+      pitch: 0.75,
+      walls: [
+        [0.3, 0.05, 0.035],
+        [0.58, 0.58, 0.55],
+        [0.46, 0.32, 0.11],
+        [0.5, 0.52, 0.52],
+      ],
+      roofs: [
+        [0.07, 0.08, 0.08],
+        [0.12, 0.12, 0.12],
+        [0.14, 0.07, 0.05],
+        [0.09, 0.1, 0.09],
+      ],
+    },
     trees: [0.075, 1.5, 0.35],
     treeKind: 'broad',
     latitude: 68,
@@ -334,8 +429,22 @@ export const SCENES: Record<SceneId, SceneDef> = {
     farColor: [0.09, 0.07, 0.05],
     farHeight: 0,
     seaColor: [0.003, 0.028, 0.075],
-    hangars: { runway: 0, side: 1, along: 0.42, count: 2 },
     free: { x: -8500, z: 6500, alt: 380, altHigh: 1100, hdg: 48 * D },
+    town: {
+      pitch: 0,
+      walls: [
+        [0.66, 0.65, 0.62],
+        [0.6, 0.58, 0.54],
+        [0.66, 0.66, 0.66],
+        [0.52, 0.42, 0.3],
+      ],
+      roofs: [
+        [0.46, 0.45, 0.42],
+        [0.4, 0.38, 0.35],
+        [0.5, 0.49, 0.47],
+        [0.34, 0.29, 0.23],
+      ],
+    },
     trees: [0.12, 1.1, 0.2],
     treeKind: 'shrub',
     latitude: 36.4,

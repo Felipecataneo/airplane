@@ -32,7 +32,8 @@ import { atmo, setTime, type TimeId, withAtmosphere } from './world/atmosphere.t
 import { Buildings } from './world/buildings.ts';
 import { loadScene, type SceneData } from './world/data.ts';
 import { detailTexture } from './world/noise.ts';
-import { Airports, rioLandmarks, Trees } from './world/props.ts';
+import { Airports, rioLandmarks } from './world/props.ts';
+import { Trees } from './world/trees.ts';
 import { SCENES, type SceneId } from './world/scenes.ts';
 import { Clouds, envScene, skyDome } from './world/sky.ts';
 import { Terrain } from './world/terrain.ts';
@@ -144,6 +145,7 @@ export class Game {
       this.buildings.range = 5000 + 6000 * q;
       this.buildings.density = 0.5 + 0.5 * q;
     }
+    if (this.trees) this.trees.range = 1200 + 1500 * q;
   }
   /** mantém ~60 quadros/s baixando ou subindo a qualidade aos poucos */
   private tune(dt: number) {
@@ -259,8 +261,8 @@ export class Game {
       this.terrain = new Terrain(d, this.noise);
       this.buildings = await Buildings.create(d);
       this.airports = new Airports(d, { value: this.noise });
-      this.trees = new Trees(d, this.mobile ? 5000 : 9000);
-      this.scene.add(this.terrain.mesh, this.airports.group, this.trees.mesh);
+      this.trees = new Trees(d);
+      this.scene.add(this.terrain.mesh, this.airports.group, this.trees.group);
       if (this.buildings) this.scene.add(this.buildings.group);
       if (s.scene === 'rio') this.scene.add(rioLandmarks(d));
     }

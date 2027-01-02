@@ -3,7 +3,7 @@
 Simulador de voo para o navegador, feito para o celular na horizontal. Sem servidor: é um site estático.
 
 **Aviões:** Cessna 172, Embraer A-29 Super Tucano, Embraer E195-E2, Saab Gripen E, Lockheed Martin F-22A.
-**Cenários:** Rio de Janeiro, Fernando de Noronha, Lençóis Maranhenses, Alpes (Matterhorn), Himalaia (Lukla e Everest), Lofoten, Santorini, Grand Canyon. Todos com imagem de satélite e relevo reais; no Rio, também 330 mil prédios reais.
+**Cenários:** Rio de Janeiro, Fernando de Noronha, Lençóis Maranhenses, Alpes (Matterhorn), Himalaia (Lukla e Everest), Lofoten, Santorini, Grand Canyon. Todos com imagem de satélite e relevo reais; e 455 mil prédios reais, 330 mil deles no Rio.
 
 ## Escola de voo
 
@@ -63,6 +63,7 @@ Abra com `?debug` no endereço: aparece um medidor de quadros por segundo, e **C
 - `src/world/`: relevo, céu, água, prédios, aeroportos.
 - `src/aircraft/`: modelos 3D gerados por código.
 - `src/ui/`, `src/game.ts`, `src/main.ts`: comandos, painel, câmeras e menu.
+- `src/world/foliage.ts`, `trees.ts`: árvores pintadas por código ao carregar e plantadas onde a foto é verde.
 - `src/start.ts`: posição inicial e vento, usados pelo jogo e pelos testes.
 - `tools/bake/`: scripts Python que geram `public/scenes/` a partir dos dados abertos. Só são necessários para criar ou refazer cenários.
 
@@ -73,8 +74,10 @@ O código TypeScript é formatado com Prettier (`npm run format`); o CI confere.
 ## Limites conhecidos
 
 - A imagem de satélite tem 10 m por pixel: boa acima de uns 300 m. Mais baixo, a textura do solo é gerada por código; pátios, pistas de táxi e ruas são reais só em volta dos aeroportos.
-- Prédios só no Rio. À noite, as luzes das outras cidades vêm da malha de ruas, não de medição.
+- Posição e tamanho dos prédios são reais; a altura só é medida em parte do Rio, dos Alpes e do Grand Canyon, e nos outros é estimada. Cor e telhado seguem o costume do lugar, não cada casa.
+- À noite, as luzes das ruas vêm da malha viária, não de medição.
 - Painel 3D só no Cessna; nos demais, a cabine mostra o HUD.
+- Árvores não são reais uma a uma: o lugar vem do verde da foto, e a espécie, do cenário.
 - Coeficientes aerodinâmicos são estimados e calibrados pelo desempenho publicado. Serve para jogar, não para treinar.
 - Não há consumo de combustível nem controle de tráfego aéreo.
 - O desempenho em celulares reais ainda não foi medido de forma sistemática.
@@ -83,6 +86,6 @@ O código TypeScript é formatado com Prettier (`npm run format`); o CI confere.
 
 - Imagens: contém dados modificados do Copernicus Sentinel.
 - Relevo: Copernicus DEM GLO-30, © DLR e.V. 2010–2014 e © Airbus Defence and Space GmbH 2014–2018, fornecido pela União Europeia e pela ESA.
-- Prédios (`rio/buildings.bin`), pátios, táxis e ruas (`ground.webp`, `ground.json`) e luzes (`lights.webp`): Overture Maps Foundation, © colaboradores do OpenStreetMap, licença ODbL.
+- Prédios (`buildings.bin`), pátios, táxis e ruas (`ground.webp`, `ground.json`) e luzes (`lights.webp`): Overture Maps Foundation, © colaboradores do OpenStreetMap, licença ODbL.
 - Pistas: OurAirports (domínio público); a de Barreirinhas foi medida na imagem de satélite.
 - O [JSBSim](https://github.com/JSBSim-Team/jsbsim) e os [modelos da UIUC](https://m-selig.ae.illinois.edu/apasim/Aircraft-uiuc.html) foram consultados como referência para conferir ordens de grandeza; nenhum arquivo deles está aqui (ambos têm partes GPL).
