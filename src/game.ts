@@ -301,8 +301,23 @@ export class Game {
     this.reset();
     this.terrain!.update(this.camera);
     await this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
-    this.renderer.render(this.scene, this.camera); // texturas e geometria sobem para a GPU ainda na tela de carregamento
+    await this.warm();
     onProgress(1);
+  }
+
+  /** Desenha ainda na tela de carregamento e espera a GPU acabar: ela trabalha à parte, e o atraso cairia no começo do voo. */
+  private async warm() {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext,
+      end = performance.now() + 5000;
+    for (let i = 0; i < 2; i++) {
+      this.renderer.render(this.scene, this.camera);
+      const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      if (!done) return;
+      do await new Promise(ok => setTimeout(ok, 8));
+      while (gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() < end);
+      gl.deleteSync(done);
+    }
   }
 
   reset() {

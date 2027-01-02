@@ -7,6 +7,8 @@ export class Perf {
   private readonly gaps: number[] = [];
   private readonly cpu: number[] = [];
   private last = 0;
+  private start = 0;
+  private worst: { s: number; ms: number }[] = [];
   private painted = 0;
   private gpu = '';
   private report: Record<string, unknown> = {};
@@ -28,13 +30,29 @@ export class Perf {
     this.el.append(this.out, b);
   }
 
+  /** fora do voo: o próximo quadro é o primeiro, e menu ou carregamento não entram na conta */
+  restart() {
+    if (!this.last) return;
+    this.last = 0;
+    this.gaps.length = this.cpu.length = this.worst.length = 0;
+  }
+
   frame(now: number, cpuMs: number, game: Game) {
-    const gap = now - this.last;
+    const gap = now - this.last,
+      first = !this.last;
     this.last = now;
-    // pausa, troca de aba e carregamento não contam como quadro lento
+    if (first) {
+      this.start = now;
+      return;
+    }
+    // pausa e troca de aba não contam como quadro lento
     if (gap <= 0 || gap > 2000) return;
     this.gaps.push(gap);
     this.cpu.push(cpuMs);
+    if (gap > 25)
+      this.worst = [...this.worst, { s: +((now - this.start) / 1000).toFixed(1), ms: Math.round(gap) }]
+        .sort((a, b) => b.ms - a.ms)
+        .slice(0, 5);
     if (this.gaps.length > 1200) {
       this.gaps.shift();
       this.cpu.shift();
@@ -51,7 +69,9 @@ export class Perf {
       fps1: +(1000 / s.p99).toFixed(1),
       p95: +s.p95.toFixed(1),
       cpu: +c.mean.toFixed(1),
+      piores: this.worst,
       quadros: this.gaps.length,
+      segundos: Math.round((now - this.start) / 1000),
       chamadas: i.render.calls,
       triangulos: i.render.triangles,
       qualidade: +game.quality.toFixed(2),
