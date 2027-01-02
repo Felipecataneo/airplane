@@ -407,7 +407,8 @@ export class Flight {
         this.gust[3] * 0.05);
     let Mpitch0 = qS * s.c * (s.Cm0 + s.Cma * this.alpha * (1 + 0.8 * sigma) + s.Cmq * this.qr * hc + this.gust[3] * 0.03);
     let Myaw0 = qS * s.b * (s.Cnb * this.beta + s.Cnr * this.r * hb + s.Cnda * this.aileron * (1 + 4 * Math.max(CL, 0)));
-    if (s.engine.kind === 'prop') Myaw0 -= this.thrust * s.b * 0.012 * smooth(0.02, 0.2, this.alpha + 0.06) * (V < 80 ? 1 : 80 / V); // fator P
+    // fator P, já com o leme compensado: sem isso, o modo realista exigia uns 5% de pedal o tempo todo, e não há como dosar isso em tecla ou tela
+    if (s.engine.kind === 'prop') Myaw0 -= this.thrust * s.b * 0.0018 * smooth(0.02, 0.2, this.alpha + 0.06) * (V < 80 ? 1 : 80 / V);
     // esteira da hélice mantém alguma autoridade de cauda em baixa velocidade
     const wash = s.engine.kind === 'prop' ? this.thrust * 0.35 : 0;
     const nozzle = s.engine.vector ? Math.max(0, this.thrust) * Math.sin(s.engine.vector.max) * s.engine.vector.arm : 0; // bocais móveis: não dependem do ar
@@ -509,9 +510,11 @@ export class Flight {
         this.fwd.set(0, 0, -1).applyQuaternion(this.q);
         const gs = Math.abs(this.vel.dot(this.fwd));
         if (g.steer) {
-          const st =
-            (c.yaw * 0.9 * (this.assist ? 1 : 0.8)) / (1 + (gs / 7) ** 1.6) +
-            (this.assist ? clamp(this.lineError() - this.r * 0.25, -0.06, 0.06) : 0);
+          // a roda vira no máximo o que dá uma curva de 0,3 g: mais que isso levanta a asa de dentro e tomba
+          const turn = (0.3 * G * Math.abs(s.gear[0].pos[2] - s.gear[1].pos[2])) / Math.max(gs * gs, 1),
+            st =
+              clamp((c.yaw * 0.9 * (this.assist ? 1 : 0.8)) / (1 + (gs / 7) ** 1.6), -turn, turn) +
+              (this.assist ? clamp(this.lineError() - this.r * 0.25, -0.06, 0.06) : 0);
           this.fwd.applyAxisAngle(this.n, -st);
         }
         this.fwd.addScaledVector(this.n, -this.fwd.dot(this.n)).normalize();
